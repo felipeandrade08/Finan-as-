@@ -1582,3 +1582,36 @@ html.dark-theme .cc-card { box-shadow: 0 0 0 1px rgba(255, 255, 255, .06), 0 16p
 .cc-cat-value { font-size: var(--fs-14); font-weight: 650; }
 .cat-icon.xs { width: 28px; height: 28px; border-radius: 9px; font-size: 12px; }
 .cc-month-nav .month-label { min-width: 130px; }
+
+/* Cartões: datas da fatura, limite e configuração */
+.cc-gear {
+  width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex-shrink: 0;
+  color: rgba(255, 255, 255, .75); background: rgba(255, 255, 255, .06); font-size: 13px;
+}
+.cc-gear:hover { background: rgba(255, 255, 255, .14); color: #fff; }
+.cc-status.is-closed { background: rgba(244, 164, 140, .16); border-color: rgba(244, 164, 140, .3); color: #FFC9B8; }
+.cc-dates { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; font-size: var(--fs-14); color: rgba(255, 255, 255, .7); }
+.cc-dates strong { color: #fff; font-weight: 700; margin-left: 4px; }
+.cc-setup {
+  margin-top: 14px; width: 100%; min-height: 40px; border-radius: 12px; font-size: var(--fs-14); font-weight: 600;
+  color: #fff; background: rgba(255, 255, 255, .06); border: 1px dashed rgba(255, 255, 255, .28);
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+}
+.cc-setup:hover { background: rgba(255, 255, 255, .12); }
+.cc-limit { margin-top: 14px; }
+.cc-limit-head { display: flex; justify-content: space-between; align-items: baseline; font-size: var(--fs-14); color: rgba(255, 255, 255, .7); }
+.cc-limit-head strong { color: #fff; font-size: 1.05rem; }
+.cc-limit-head strong.is-over { color: #FFB8A3; }
+.cc-limit-bar { height: 6px; margin-top: 8px; border-radius: 99px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.cc-limit-bar span { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, #F4A48C, #FF8F8F); }
+.cc-limit-foot { display: block; margin-top: 4px; font-size: var(--fs-13); color: rgba(255, 255, 255, .5); }
+.card-hint {
+  display: flex; gap: 10px; align-items: flex-start;
+  padding: 12px 14px; border-radius: 12px; font-size: var(--fs-14);
+  background: var(--accent-soft); color: var(--text);
+}
+.card-hint i { color: var(--accent); margin-top: 3px; }
+.card-hint .link-btn { display: inline; padding: 0; text-align: left; }
+/* Ícone dos avisos: o <i> é o próprio quadradinho */
+i.notification-icon { display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
+i.notification-icon::before { line-height: 1; }
