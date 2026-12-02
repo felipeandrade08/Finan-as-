@@ -34,6 +34,8 @@ const DEFAULT_CATEGORIES = [
 let currentFilter = 'month';
 let transactionsLimit = 30;
 let budgetMonthOffset = 0; // 0 = mês atual, -1 = mês passado...
+let homeMonthOffset = 0;   // mês mostrado no Início (0 = atual, 1 = próximo...)
+const HOME_MONTHS_AHEAD = 12;
 
 const INVESTMENT_TYPES = {
     'acoes': 'Ações', 'fundos': 'Fundos', 'renda-fixa': 'Renda Fixa', 'tesouro': 'Tesouro Direto',
@@ -206,6 +208,25 @@ function setupEventListeners() {
         budgetMonthOffset = Math.min(0, budgetMonthOffset + (btn.dataset.month === 'next' ? 1 : -1));
         updateBudgetsList();
     });
+    document.getElementById('home-month-nav')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-month]');
+        if (!btn || btn.disabled) return;
+        homeMonthOffset = Math.min(HOME_MONTHS_AHEAD, homeMonthOffset + (btn.dataset.month === 'next' ? 1 : -1));
+        updateDashboard();
+    });
+    document.getElementById('pending-strip')?.addEventListener('click', (e) => {
+        const cell = e.target.closest('[data-pending]');
+        if (!cell) return;
+        if (cell.dataset.pending === 'cards') navigateTo('credit-cards');
+        else if (cell.dataset.pending === 'receive') navigateTo('transactions');
+        else document.getElementById('month-bills-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    document.getElementById('month-bills')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-pay-bill]');
+        if (!btn) return;
+        const ref = homeMonthRef();
+        markBillAsPaid(btn.dataset.payBill, ref.getMonth(), ref.getFullYear());
+    });
     document.getElementById('clear-data-btn')?.addEventListener('click', handleClearData);
 
     // Theme toggle
@@ -224,6 +245,7 @@ function setupEventListeners() {
     // Filters
     document.getElementById('filter-period')?.addEventListener('change', (e) => {
         currentFilter = e.target.value;
+        homeMonthOffset = 0;
         updateDashboard();
     });
 
@@ -807,13 +829,33 @@ function setupTransactionFilters() {
 
 // ========== DASHBOARD ==========
 function updateDashboard() {
-    const totals = calculateTotals();
-    const period = getPeriodInfo();
+    const monthMode = currentFilter === 'month';
+    if (!monthMode) homeMonthOffset = 0;
+    const range = homeRange();
+    const totals = calculateTotals(homeTransactions());
+    const period = getPeriodInfo(homeMonthOffset);
+    // Mês futuro: ainda não há lançamentos, então o destaque mostra a previsão
+    // (fixos e contas a vencer + parcelas do cartão).
+    const future = monthMode && homeMonthOffset > 0;
+    if (future) {
+        const pending = getMonthPending();
+        totals.income = round2(totals.income + pending.receive);
+        totals.expense = round2(totals.expense + pending.pay);
+        totals.balance = round2(totals.income - totals.expense);
+    }
     const negative = totals.balance < 0;
+    updateHomeMonthNav();
 
     // Destaque: quanto sobrou (ou faltou) no período escolhido.
     const label = document.getElementById('hero-label');
-    if (label) label.textContent = `${negative ? 'Faltou' : 'Sobrou'} ${period.phrase}`;
+    if (label) label.textContent = future
+        ? `${negative ? 'Vai faltar' : 'Vai sobrar'} ${period.phrase}`
+        : `${negative ? 'Faltou' : 'Sobrou'} ${period.phrase}`;
+    const figures = document.querySelectorAll('.hero-figures dt');
+    if (figures.length >= 2) {
+        figures[0].textContent = future ? 'Vai entrar' : 'Entrou';
+        figures[1].textContent = future ? 'Vai sair' : 'Saiu';
+    }
 
     const amount = document.getElementById('total-balance');
     // "R$" menor que o número, para o valor ser o que se lê primeiro.
@@ -826,12 +868,13 @@ function updateDashboard() {
 
     const spentRatio = totals.income > 0 ? totals.expense / totals.income : (totals.expense > 0 ? 1 : 0);
     document.getElementById('expense-percentage').textContent =
-        totals.income > 0 ? `${Math.round(spentRatio * 100)}% do que entrou já saiu`
+        future && totals.income > 0 ? `Previsto: ${Math.round(spentRatio * 100)}% do que entrar vai sair`
+        : totals.income > 0 ? `${Math.round(spentRatio * 100)}% do que entrou já saiu`
         : totals.expense > 0 ? 'Nenhuma entrada registrada no período'
         : 'Nenhum lançamento no período';
 
     // Guardado em metas no período: separado do que sobrou, sem contar como gasto.
-    const saved = getSavedInGoals();
+    const saved = getSavedInGoals(range);
     const savedFigure = document.getElementById('saved-figure');
     if (savedFigure) {
         savedFigure.classList.toggle('hidden', DB.goals.length === 0);
@@ -843,7 +886,7 @@ function updateDashboard() {
         free.classList.toggle('hidden', saved <= 0 || negative);
         free.textContent = saved <= totals.balance
             ? `${formatCurrency(totals.balance - saved)} livres depois de guardar ${formatCurrency(saved)} nas metas`
-            : `Você guardou ${formatCurrency(saved)} nas metas, mais do que sobrou ${getPeriodInfo().phrase}`;
+            : `Você guardou ${formatCurrency(saved)} nas metas, mais do que sobrou ${period.phrase}`;
     }
 
     const bar = document.getElementById('hero-bar');
@@ -865,6 +908,8 @@ function updateDashboard() {
     }
 
     updateCategoryBreakdown();
+    updateHomeChips(totals);
+    updatePendingAndBills(totals);
     updateRecentTransactions();
     updateGoalsPreview();
 
@@ -880,11 +925,15 @@ function updateDashboard() {
 }
 
 // Texto do período atual ("este mês" vira "em novembro", etc.).
-function getPeriodInfo() {
+function getPeriodInfo(monthOffset = 0) {
     const now = new Date();
     switch (currentFilter) {
         case 'week': return { phrase: 'nos últimos 7 dias' };
-        case 'month': return { phrase: `em ${now.toLocaleDateString('pt-BR', { month: 'long' })}` };
+        case 'month': {
+            const ref = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+            const sameYear = ref.getFullYear() === now.getFullYear();
+            return { phrase: `em ${ref.toLocaleDateString('pt-BR', sameYear ? { month: 'long' } : { month: 'long', year: 'numeric' })}` };
+        }
         case 'year': return { phrase: `em ${now.getFullYear()}` };
         default: return { phrase: 'desde o início' };
     }
@@ -896,7 +945,7 @@ function updateCategoryBreakdown() {
     if (!container) return;
 
     const totals = {};
-    getFilteredTransactions()
+    homeTransactions()
         .filter(t => t.type === 'expense')
         .forEach(t => { totals[t.category] = (totals[t.category] || 0) + t.amount; });
 
@@ -914,17 +963,257 @@ function updateCategoryBreakdown() {
     const top = rows.slice(0, 5);
     const rest = rows.slice(5).reduce((sum, [, v]) => sum + v, 0);
     if (rest > 0) top.push(['Outras', rest]);
-    const max = top[0][1];
 
-    container.innerHTML = `<ul class="breakdown">${top.map(([name, value]) => `
-        <li class="breakdown-row">
-            <div class="breakdown-head">
-                <span class="breakdown-name">${escapeHTML(name)}</span>
-                <span class="breakdown-value">${formatCurrency(value)}</span>
+    // Rosca em CSS (conic-gradient): cada fatia usa a mesma cor do ponto na lista.
+    let acc = 0;
+    const slices = top.map(([, value], i) => {
+        const from = (acc / total) * 100;
+        acc += value;
+        return `var(--chart-${i + 1}) ${from.toFixed(2)}% ${((acc / total) * 100).toFixed(2)}%`;
+    });
+    const [symbol, number] = formatCurrency(total).split(/\s/);
+
+    container.innerHTML = `
+        <div class="donut-wrap">
+            <div class="donut" style="background: conic-gradient(${slices.join(', ')})" role="img"
+                 aria-label="Total gasto ${formatCurrency(total)}, dividido em ${top.length} categorias">
+                <div class="donut-hole">
+                    <span class="donut-label">Total gasto</span>
+                    <span class="donut-value"><small>${symbol}</small> ${number}</span>
+                </div>
             </div>
-            <div class="breakdown-track"><span style="width:${(value / max) * 100}%"></span></div>
-            <span class="breakdown-share">${Math.round((value / total) * 100)}% dos gastos</span>
-        </li>`).join('')}</ul>`;
+        </div>
+        <ul class="breakdown">${top.map(([name, value], i) => {
+            const share = (value / total) * 100;
+            return `
+            <li class="breakdown-row">
+                <div class="breakdown-head">
+                    <span class="breakdown-name"><span class="breakdown-dot" style="background: var(--chart-${i + 1})" aria-hidden="true"></span>${escapeHTML(name)}</span>
+                    <span class="breakdown-value">${formatCurrency(value)}</span>
+                </div>
+                <div class="breakdown-track"><span style="width:${share}%; background: var(--chart-${i + 1})"></span></div>
+                <span class="breakdown-share">${share.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}% dos gastos</span>
+            </li>`;
+        }).join('')}</ul>`;
+}
+
+function isDashboardVisible() {
+    const page = document.getElementById('dashboard-page');
+    return !!page && !page.classList.contains('hidden');
+}
+
+// Setas "‹ Dezembro 2026 ›" no topo do Início (só no modo mês).
+function updateHomeMonthNav() {
+    const nav = document.getElementById('home-month-nav');
+    if (!nav) return;
+    const monthMode = currentFilter === 'month';
+    nav.classList.toggle('hidden', !monthMode);
+    if (!monthMode) return;
+    nav.querySelector('.month-label').textContent =
+        homeMonthRef().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+    nav.querySelector('[data-month="next"]').disabled = homeMonthOffset >= HOME_MONTHS_AHEAD;
+    const select = document.getElementById('filter-period');
+    const option = select?.querySelector('option[value="month"]');
+    if (option) option.textContent = homeMonthOffset === 0 ? 'Este mês' : 'Mês';
+}
+
+// Total de despesas de um mês (offset em relação ao atual), incluindo parcelas previstas.
+// Com upToDay, soma só até esse dia do mês (para comparar o mês atual, ainda em andamento).
+function monthExpenseTotal(monthOffset, upToDay) {
+    const now = new Date();
+    const range = getPeriodRangeForMonth(now.getFullYear(), now.getMonth() + monthOffset);
+    if (upToDay) range.end = new Date(range.start.getFullYear(), range.start.getMonth(), Math.min(upToDay, range.end.getDate()));
+    return round2(getLedger(monthOffset > 0 ? range.end : undefined)
+        .filter(t => t.type === 'expense' && inPeriod(t.date, range))
+        .reduce((sum, t) => sum + t.amount, 0));
+}
+
+function getPeriodRangeForMonth(year, month) {
+    return { start: new Date(year, month, 1), end: new Date(year, month + 1, 0) };
+}
+
+// Etiquetas abaixo do destaque: variação das despesas e previsão de fim de mês.
+function updateHomeChips(totals) {
+    const box = document.getElementById('hero-chips');
+    if (!box) return;
+    const chips = [];
+
+    if (currentFilter === 'month') {
+        // Mês atual ainda não acabou: compara com o mês anterior até o mesmo dia.
+        const partial = homeMonthOffset === 0;
+        const previous = monthExpenseTotal(homeMonthOffset - 1, partial ? new Date().getDate() : undefined);
+        if (homeMonthOffset <= 0 && previous > 0 && totals.expense > 0) {
+            const change = Math.round(((totals.expense - previous) / previous) * 100);
+            const up = change > 0;
+            const versus = partial ? `até dia ${new Date().getDate()} do mês anterior` : 'mês anterior';
+            const text = change === 0
+                ? 'Despesas iguais às do mês anterior'
+                : `Despesas ${up ? '+' : '−'}${Math.abs(change)}% vs ${versus}`;
+            chips.push(`<span class="hero-chip ${change === 0 ? '' : up ? 'is-up' : 'is-down'}">${text}</span>`);
+        }
+
+        if (homeMonthOffset === 0) {
+            const pending = getMonthPending();
+            if (pending.pay > 0 || pending.receive > 0) {
+                const forecast = round2(totals.balance + pending.receive - pending.pay);
+                chips.push(`<span class="hero-chip is-forecast" title="O que sobrou, mais o que falta receber, menos o que falta pagar">
+                    Previsão para o fim do mês: <strong>${forecast < 0 ? '−' : ''}${formatCurrency(Math.abs(forecast))}</strong></span>`);
+            }
+        }
+    }
+    box.innerHTML = chips.join('');
+    box.classList.toggle('hidden', chips.length === 0);
+}
+
+// Itens do mês mostrado: contas mensais e lançamentos fixos, pendentes ou concluídos.
+function getMonthItems() {
+    const ref = homeMonthRef();
+    const year = ref.getFullYear();
+    const month = ref.getMonth();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const isCurrent = homeMonthOffset === 0;
+    const items = [];
+
+    DB.monthlyBills.forEach(bill => {
+        const due = new Date(year, month, Math.min(bill.dueDay, daysInMonth(year, month)));
+        const payment = (bill.payments || []).find(p => p.month === month && p.year === year);
+        if (payment) {
+            items.push({
+                kind: 'bill', id: bill.id, title: bill.type, sub: billCategory(bill), done: true,
+                amount: Number(payment.amount) || bill.amount,
+                date: payment.paidAt ? new Date(payment.paidAt) : due, dateLabel: 'Pago'
+            });
+            return;
+        }
+        if (homeMonthOffset < 0) return; // mês passado sem pagamento registrado: não há como saber.
+        const days = Math.round((due - today) / 86400000);
+        let status = '';
+        if (isCurrent && days < 0) status = 'overdue';
+        else if (isCurrent && days <= 3) status = 'soon';
+        items.push({
+            kind: 'bill', id: bill.id, title: bill.type, sub: billCategory(bill), done: false,
+            amount: bill.amount, date: due, status, days, canPay: isCurrent
+        });
+    });
+
+    DB.recurring.filter(series => series.type === 'expense').forEach(series => {
+        const start = parseLocalDate(series.startDate);
+        if (isNaN(start)) return;
+        const date = occurrenceDate(series, year, month);
+        const key = monthKeyOf(date);
+        if (key < monthKeyOf(start) || (series.skipped || []).includes(key)) return;
+        const tx = DB.transactions.find(t => t.seriesId === series.id && monthKeyOf(parseLocalDate(t.date)) === key);
+        if (tx) {
+            items.push({ kind: 'fixed', title: tx.description || tx.category, sub: tx.category, done: true,
+                amount: tx.amount, date: parseLocalDate(tx.date), dateLabel: 'Lançado' });
+        } else if (date > today) {
+            items.push({ kind: 'fixed', title: series.description || series.category, sub: `${series.category} · fixo`,
+                done: false, amount: series.amount, date, status: '', days: Math.round((date - today) / 86400000) });
+        }
+    });
+
+    return items;
+}
+
+// Quanto falta pagar, receber e quanto vence no cartão no mês mostrado.
+function getMonthPending() {
+    const ref = homeMonthRef();
+    const year = ref.getFullYear();
+    const month = ref.getMonth();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+
+    const pay = homeMonthOffset < 0 ? 0 : getMonthItems().filter(i => !i.done).reduce((sum, i) => sum + i.amount, 0);
+
+    let receive = 0;
+    if (homeMonthOffset >= 0) {
+        DB.recurring.filter(series => series.type === 'income').forEach(series => {
+            const start = parseLocalDate(series.startDate);
+            if (isNaN(start)) return;
+            const date = occurrenceDate(series, year, month);
+            const key = monthKeyOf(date);
+            if (key < monthKeyOf(start) || (series.skipped || []).includes(key)) return;
+            const created = DB.transactions.some(t => t.seriesId === series.id && monthKeyOf(parseLocalDate(t.date)) === key);
+            if (!created && date > today) receive += series.amount;
+        });
+    }
+
+    let cards = 0;
+    DB.creditCards.forEach(card => getInstallments(card).forEach(inst => {
+        const d = parseLocalDate(inst.date);
+        if (d.getFullYear() === year && d.getMonth() === month) cards += inst.amount;
+    }));
+
+    return { pay: round2(pay), receive: round2(receive), cards: round2(cards) };
+}
+
+const shortDay = (date) => date.toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '');
+
+function updatePendingAndBills() {
+    const strip = document.getElementById('pending-strip');
+    const card = document.getElementById('month-bills-card');
+    const list = document.getElementById('month-bills');
+    const monthMode = currentFilter === 'month';
+
+    if (strip) {
+        strip.classList.toggle('hidden', !monthMode || homeMonthOffset < 0);
+        if (monthMode && homeMonthOffset >= 0) {
+            const pending = getMonthPending();
+            document.getElementById('pending-pay').textContent = formatCurrency(pending.pay);
+            document.getElementById('pending-receive').textContent = formatCurrency(pending.receive);
+            document.getElementById('pending-cards').textContent = formatCurrency(pending.cards);
+        }
+    }
+
+    if (!card || !list) return;
+    card.classList.toggle('hidden', !monthMode);
+    if (!monthMode) return;
+
+    const items = getMonthItems();
+    if (items.length === 0) {
+        list.innerHTML = `
+            <div class="empty-state compact">
+                <p>${homeMonthOffset < 0 ? 'Nenhuma conta paga neste mês.' : 'Cadastre aluguel, luz, internet e outras contas para ver valor e vencimento aqui.'}</p>
+                ${homeMonthOffset < 0 ? '' : '<button class="btn btn-ghost btn-sm" type="button" data-goto="bills">Cadastrar conta</button>'}
+            </div>`;
+        return;
+    }
+
+    const pending = items.filter(i => !i.done).sort((a, b) => a.date - b.date);
+    const done = items.filter(i => i.done).sort((a, b) => b.date - a.date);
+    const totalPending = pending.reduce((s, i) => s + i.amount, 0);
+    const totalDone = done.reduce((s, i) => s + i.amount, 0);
+
+    const statusText = (i) => {
+        if (i.status === 'overdue') return `<span class="bill-status danger">Atrasada</span>`;
+        if (i.status === 'soon') return `<span class="bill-status warning">${i.days === 0 ? 'Vence hoje' : i.days === 1 ? 'Vence amanhã' : `Em ${i.days} dias`}</span>`;
+        return '';
+    };
+
+    const row = (i) => `
+        <li class="due-row ${i.done ? 'is-done' : ''}">
+            <span class="due-check" aria-hidden="true"><i class="fas fa-${i.done ? 'check' : 'clock'}"></i></span>
+            <div class="due-text">
+                <span class="due-title">${escapeHTML(i.title)}</span>
+                <span class="due-sub">${escapeHTML(i.sub)}</span>
+            </div>
+            <div class="due-end">
+                <span class="due-date">${i.done ? `${i.dateLabel} ${shortDay(i.date)}` : `Vence ${shortDay(i.date)}`}</span>
+                <span class="due-amount">${formatCurrency(i.amount)}</span>
+                ${!i.done ? statusText(i) : ''}
+                ${i.canPay ? `<button type="button" class="btn-mark-paid" data-pay-bill="${escapeHTML(i.id)}"><i class="fas fa-check"></i> Pagar</button>` : ''}
+            </div>
+        </li>`;
+
+    list.innerHTML = `
+        <div class="due-summary">
+            <div><span class="due-summary-label">A pagar</span><span class="due-summary-value expense">${formatCurrency(totalPending)}</span></div>
+            <div><span class="due-summary-label">Pago</span><span class="due-summary-value">${formatCurrency(totalDone)}</span></div>
+            <div><span class="due-summary-label">Contas</span><span class="due-summary-value">${items.length}</span></div>
+        </div>
+        ${pending.length ? `<ul class="due-list">${pending.map(row).join('')}</ul>` : ''}
+        ${done.length ? `<h4 class="due-group">Concluídas</h4><ul class="due-list">${done.map(row).join('')}</ul>` : ''}`;
 }
 
 function updateRecentTransactions() {
@@ -960,21 +1249,20 @@ function formatShortDate(value) {
     return parseLocalDate(value).toLocaleDateString('pt-BR', { day: '2-digit', month: 'short' }).replace('.', '');
 }
 
-function calculateTotals() {
-    const filtered = getFilteredTransactions();
+function calculateTotals(filtered = getFilteredTransactions()) {
     const income = filtered.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
     const expense = filtered.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
     return { income, expense, balance: income - expense };
 }
 
 // Intervalo de datas do período escolhido no Início (null = tudo).
-function getPeriodRange() {
+function getPeriodRange(monthOffset = 0) {
     const now = new Date();
     switch (currentFilter) {
         case 'week':
             return { start: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6), end: new Date(now.getFullYear(), now.getMonth(), now.getDate()) };
         case 'month':
-            return { start: new Date(now.getFullYear(), now.getMonth(), 1), end: new Date(now.getFullYear(), now.getMonth() + 1, 0) };
+            return { start: new Date(now.getFullYear(), now.getMonth() + monthOffset, 1), end: new Date(now.getFullYear(), now.getMonth() + monthOffset + 1, 0) };
         case 'year':
             return { start: new Date(now.getFullYear(), 0, 1), end: new Date(now.getFullYear(), 11, 31) };
         default:
@@ -988,9 +1276,26 @@ function inPeriod(dateValue, range = getPeriodRange()) {
     return d >= range.start && d <= range.end;
 }
 
-function getFilteredTransactions() {
-    const range = getPeriodRange();
+function getFilteredTransactions(range = getPeriodRange()) {
     return getLedger().filter(t => inPeriod(t.date, range));
+}
+
+// Período do Início: no modo "mês" segue o mês escolhido nas setas.
+function homeRange() {
+    return getPeriodRange(currentFilter === 'month' ? homeMonthOffset : 0);
+}
+
+// Primeiro dia do mês mostrado no Início.
+function homeMonthRef() {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth() + homeMonthOffset, 1);
+}
+
+// Lançamentos do período do Início. Em meses futuros entram as parcelas do cartão já previstas.
+function homeTransactions() {
+    const range = homeRange();
+    const until = range && homeMonthOffset > 0 ? range.end : undefined;
+    return getLedger(until).filter(t => inPeriod(t.date, range));
 }
 
 // Total guardado em metas no período (depósitos menos retiradas).
@@ -1479,7 +1784,7 @@ async function markBillAsPaid(billId, month, year) {
         bill.payments = payments;
 
         updateBillsList();
-        checkBillsAlerts();
+        if (isDashboardVisible()) updateDashboard(); else checkBillsAlerts();
         notify.success(`${bill.type} paga. A despesa de ${formatCurrency(amount)} entrou em Lançamentos.`);
     } catch (error) {
         console.error('Erro ao marcar conta como paga:', error);
@@ -1507,7 +1812,7 @@ async function undoBillPayment(billId, month, year) {
         }
 
         updateBillsList();
-        checkBillsAlerts();
+        if (isDashboardVisible()) updateDashboard(); else checkBillsAlerts();
         notify.success(`Pagamento de ${bill.type} desfeito.`);
     } catch (error) {
         console.error('Erro ao desfazer pagamento:', error);
@@ -1996,9 +2301,9 @@ function getInstallments(card) {
 
 // Lançamentos reais + parcelas do cartão que já venceram até o fim do mês atual.
 // As parcelas são somente leitura: são editadas pela compra, em Cartões.
-function getLedger() {
+function getLedger(until) {
     const now = new Date();
-    const limit = new Date(now.getFullYear(), now.getMonth() + 1, 0);
+    const limit = until || new Date(now.getFullYear(), now.getMonth() + 1, 0);
     const installments = [];
     DB.creditCards.forEach(card => {
         getInstallments(card).forEach(inst => {

@@ -506,6 +506,96 @@ label.btn { cursor: pointer; }
 .hero-figures dt { font-size: var(--fs-13); color: var(--text-muted); }
 .hero-figures dd { font-size: var(--fs-20); font-weight: 650; letter-spacing: -.01em; }
 
+/* Mês mostrado no Início e etiquetas do destaque */
+.hero .home-month-nav { display: flex; justify-content: center; margin: -4px auto 6px; }
+.home-month-nav .month-label { min-width: 170px; font-size: var(--fs-17); font-weight: 650; }
+.hero-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.hero-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: var(--fs-13); font-weight: 600;
+  padding: 5px 12px; border-radius: var(--r-pill);
+  background: var(--surface-alt); color: var(--text-muted);
+}
+.hero-chip.is-up { background: var(--expense-soft); color: var(--expense); }
+.hero-chip.is-down { background: var(--income-soft); color: var(--income); }
+.hero-chip.is-forecast { background: var(--accent-soft); color: var(--text); }
+.hero-chip.is-forecast strong { color: var(--accent); font-weight: 700; }
+
+/* Pendências: pagar, receber, faturas */
+.pending-title { font-size: var(--fs-17); font-weight: 650; margin-bottom: 10px; }
+.pending-cells {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.pending-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 16px 8px; text-align: center; min-width: 0;
+  transition: background var(--dur) var(--ease);
+}
+.pending-cell:hover { background: var(--surface-alt); }
+.pending-cell + .pending-cell { border-left: 1px solid var(--border); }
+.pending-icon {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px;
+}
+.pending-icon.expense { background: var(--expense-soft); color: var(--expense); }
+.pending-icon.income { background: var(--income-soft); color: var(--income); }
+.pending-icon.cards { background: var(--warning-soft); color: var(--warning); }
+.pending-label { font-size: var(--fs-13); color: var(--text-muted); }
+.pending-value { font-weight: 650; font-size: var(--fs-17); white-space: nowrap; letter-spacing: -.01em; }
+.pending-value.expense { color: var(--expense); }
+.pending-value.income { color: var(--income); }
+.pending-value.cards { color: var(--warning); }
+
+/* Rosca "Total gasto" */
+.donut-wrap { display: flex; justify-content: center; margin: 4px 0 22px; }
+.donut {
+  width: 196px; aspect-ratio: 1; border-radius: 50%;
+  display: grid; place-items: center;
+}
+.donut-hole {
+  width: 70%; aspect-ratio: 1; border-radius: 50%; background: var(--surface);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+}
+.donut-label { font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); }
+.donut-value { font-size: var(--fs-20); font-weight: 700; letter-spacing: -.02em; white-space: nowrap; }
+.donut-value small { font-size: .62em; font-weight: 600; color: var(--text-muted); }
+.breakdown-dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 8px; vertical-align: .05em; }
+#category-breakdown .breakdown-track span { opacity: 1; }
+
+/* Contas do mês: valor e vencimento */
+.due-summary {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+  padding: 12px 14px; margin-bottom: 8px;
+  background: var(--surface-alt); border-radius: var(--r);
+}
+.due-summary > div { display: flex; flex-direction: column; min-width: 0; }
+.due-summary-label { font-size: var(--fs-13); color: var(--text-muted); }
+.due-summary-value { font-weight: 650; white-space: nowrap; }
+.due-summary-value.expense { color: var(--expense); }
+.due-group {
+  font-size: 11px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--text-faint); margin: 14px 0 2px;
+}
+.due-list { display: flex; flex-direction: column; }
+.due-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--border); }
+.due-row:last-child { border-bottom: 0; }
+.due-check {
+  width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0;
+  display: grid; place-items: center; font-size: 12px;
+  background: var(--surface-alt); color: var(--text-muted);
+}
+.due-row.is-done .due-check { background: var(--income-soft); color: var(--income); }
+.due-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.due-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-sub { font-size: var(--fs-13); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.due-end { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+.due-date { font-size: var(--fs-13); color: var(--text-faint); white-space: nowrap; }
+.due-amount { font-weight: 650; color: var(--expense); white-space: nowrap; }
+.due-row.is-done .due-title, .due-row.is-done .due-amount { color: var(--text-muted); }
+.due-end .bill-status { padding: 1px 8px; font-size: 12px; }
+.due-end .btn-mark-paid { margin-top: 2px; }
+
 /* Faixa de números (Relatórios) */
 .stat-strip {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -937,6 +1027,9 @@ label.btn { cursor: pointer; }
   .page-actions { width: 100%; }
   .page-actions .select-filter { flex: 1; }
   .goal-stats { gap: 24px; }
+  .pending-cell { padding: 14px 4px; }
+  .pending-value { font-size: var(--fs-15); }
+  .donut { width: 176px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
