@@ -258,6 +258,21 @@ h1, h2, h3, h4 { line-height: 1.25; font-weight: 650; letter-spacing: -.01em; }
   color: var(--text-muted); font-size: var(--fs-14);
 }
 .link-button { color: var(--accent); font-weight: 600; font-size: var(--fs-14); }
+.forgot-link { align-self: flex-end; margin-top: -8px; }
+
+/* Login com Google */
+.btn.btn-google {
+  gap: 10px; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong);
+}
+.btn.btn-google:hover { background: var(--surface-alt); }
+.btn-google:disabled { opacity: .6; cursor: default; }
+.google-mark { width: 18px; height: 18px; flex-shrink: 0; }
+.auth-divider {
+  display: flex; align-items: center; gap: 12px; margin: 18px 0;
+  color: var(--text-faint); font-size: var(--fs-13);
+}
+.auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
 .link-button:hover { text-decoration: underline; }
 .auth-security { margin-top: 20px; display: flex; align-items: center; gap: 8px; color: var(--text-faint); font-size: var(--fs-13); }
 

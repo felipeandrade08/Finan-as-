@@ -2,7 +2,7 @@
 // FINCONTROL PRO - SERVICE WORKER
 // Atualize VERSION a cada publicação para renovar o cache.
 // =============================================
-const VERSION = 'fincontrol-v6.4.0';
+const VERSION = 'fincontrol-v7.0.0';
 const SHELL_CACHE = `${VERSION}-shell`;
 const CDN_CACHE = `${VERSION}-cdn`;
 
@@ -11,6 +11,7 @@ const SHELL_FILES = [
   './',
   './index.html',
   './styles-modern.css',
+  './supabase-store.js',
   './app.js',
   './app-charts.js',
   './app-notifications.js',
@@ -28,7 +29,6 @@ const SHELL_FILES = [
 
 // Bibliotecas externas com versão fixa na URL: podem vir direto do cache.
 const CDN_HOSTS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'cdn.sheetjs.com'];
-const isFirebaseSdk = (url) => url.hostname === 'www.gstatic.com' && url.pathname.startsWith('/firebasejs/');
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -60,12 +60,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Bibliotecas (Chart.js, jsPDF, SheetJS, Font Awesome, SDK do Firebase): cache primeiro.
-  if (CDN_HOSTS.includes(url.hostname) || isFirebaseSdk(url)) {
+  // Bibliotecas (Chart.js, jsPDF, SheetJS, Font Awesome, SDK do Supabase): cache primeiro.
+  if (CDN_HOSTS.includes(url.hostname)) {
     event.respondWith(cacheFirst(request));
   }
 
-  // Demais requisições (Firestore, Auth, APIs do Google) não passam pelo cache.
+  // Demais requisições (API do Supabase, login com Google) não passam pelo cache.
 });
 
 async function networkFirst(request) {
