@@ -8,7 +8,7 @@
   <title>FinControl Pro</title>
 
   <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles-modern.css?v=7.1.0">
+  <link rel="stylesheet" href="styles-modern.css?v=7.2.0">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="icon.svg?v=3">
@@ -275,14 +275,13 @@
 
     <!-- ---- DASHBOARD ---- -->
     <div id="dashboard-page" class="content-page">
-      <section class="hero" aria-labelledby="hero-label">
-        <div class="month-nav home-month-nav" id="home-month-nav">
-          <button type="button" class="icon-btn" data-month="prev" aria-label="Mês anterior"><i class="fas fa-chevron-left"></i></button>
-          <span class="month-label" aria-live="polite"></span>
-          <button type="button" class="icon-btn" data-month="next" aria-label="Próximo mês"><i class="fas fa-chevron-right"></i></button>
-        </div>
+      <section class="hero hero-card" aria-labelledby="hero-label">
         <div class="hero-top">
-          <h2 class="hero-label" id="hero-label">Sobrou este mês</h2>
+          <div class="month-nav home-month-nav" id="home-month-nav">
+            <button type="button" class="icon-btn" data-month="prev" aria-label="Mês anterior"><i class="fas fa-chevron-left"></i></button>
+            <span class="month-label" aria-live="polite"></span>
+            <button type="button" class="icon-btn" data-month="next" aria-label="Próximo mês"><i class="fas fa-chevron-right"></i></button>
+          </div>
           <select id="filter-period" class="select-filter" aria-label="Período">
             <option value="month" selected>Este mês</option>
             <option value="week">Últimos 7 dias</option>
@@ -290,6 +289,7 @@
             <option value="all">Tudo</option>
           </select>
         </div>
+        <h2 class="hero-label" id="hero-label">Sobrou este mês</h2>
         <p class="hero-amount" id="total-balance">R$ 0,00</p>
         <p class="hero-free hidden" id="hero-free"></p>
         <div class="hero-bar" id="hero-bar" role="img" aria-label="Sem lançamentos no período">
@@ -943,12 +943,12 @@
     key: 'sb_publishable_yKQLUlTSggZqfVM9d2JPLQ_sMo7U80B'
   };
 </script>
-<script src="supabase-store.js?v=7.1.0"></script>
+<script src="supabase-store.js?v=7.2.0"></script>
 
-<script src="app.js?v=7.1.0"></script>
-<script src="app-charts.js?v=7.1.0"></script>
-<script src="app-notifications.js?v=7.1.0"></script>
-<script src="app-export.js?v=7.1.0"></script>
+<script src="app.js?v=7.2.0"></script>
+<script src="app-charts.js?v=7.2.0"></script>
+<script src="app-notifications.js?v=7.2.0"></script>
+<script src="app-export.js?v=7.2.0"></script>
 
 <script>
   // ---- PWA: cache para abrir offline ----

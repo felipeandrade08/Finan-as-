@@ -790,9 +790,7 @@ function updateTransactionsList() {
     container.innerHTML = visible.map(t => `
         <div class="transaction-item">
             <div class="transaction-info">
-                <div class="transaction-icon ${t.type}">
-                    <i class="fas fa-arrow-${t.type === 'income' ? 'up' : 'down'}"></i>
-                </div>
+                ${catIcon([t.category, t.description], { type: t.type })}
                 <div class="transaction-details">
                     <h4>${escapeHTML(t.description || t.category)}</h4>
                     <p>${escapeHTML(t.category)}${t.seriesId ? ' <span class="tag">Fixo</span>' : ''}</p>
@@ -876,6 +874,42 @@ function setupTransactionFilters() {
         });
         updateTransactionsList();
     });
+}
+
+
+// ========== ÍCONES DE CATEGORIA ==========
+// Ícone e cor de cada categoria (e de contas comuns pelo nome), usados nas listas.
+const CATEGORY_LOOK = {
+    'salário': ['wallet', 1], 'freelance': ['laptop-code', 2], 'investimentos': ['chart-line', 3],
+    'alimentação': ['utensils', 4], 'mercado': ['cart-shopping', 4], 'transporte': ['car-side', 5],
+    'moradia': ['house', 6], 'saúde': ['heart-pulse', 7], 'educação': ['graduation-cap', 8],
+    'lazer': ['champagne-glasses', 9], 'compras': ['bag-shopping', 10], 'contas': ['bolt', 11],
+    'aluguel': ['house', 6], 'condomínio': ['building', 6], 'luz': ['lightbulb', 11], 'energia': ['lightbulb', 11],
+    'água': ['droplet', 3], 'internet': ['wifi', 2], 'telefone': ['mobile-screen', 2], 'celular': ['mobile-screen', 2],
+    'gás': ['fire-flame-simple', 9], 'plano de saúde': ['heart-pulse', 7], 'academia': ['dumbbell', 7],
+    'escola': ['graduation-cap', 8], 'faculdade': ['graduation-cap', 8], 'tv/streaming': ['tv', 9], 'streaming': ['tv', 9],
+    'cartão': ['credit-card', 10], 'seguro': ['shield-halved', 5], 'pets': ['paw', 9], 'viagem': ['plane', 2]
+};
+
+function categoryLook(...names) {
+    for (const name of names) {
+        const key = String(name || '').trim().toLowerCase();
+        if (!key) continue;
+        if (CATEGORY_LOOK[key]) return CATEGORY_LOOK[key];
+        const partial = Object.keys(CATEGORY_LOOK).find(k => key.startsWith(k) || key.includes(k));
+        if (partial) return CATEGORY_LOOK[partial];
+    }
+    // Categoria criada pelo usuário: cor fixa a partir do nome.
+    const seed = String(names.find(Boolean) || '?');
+    const hash = [...seed].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+    return ['tag', (hash % 11) + 1];
+}
+
+// <span> com o ícone redondo da categoria. type 'income' usa o verde de entrada.
+function catIcon(names, { type, size = '', badge = '' } = {}) {
+    const [icon, tone] = categoryLook(...[].concat(names));
+    const toneClass = type === 'income' && tone > 3 ? 'tone-income' : `tone-${tone}`;
+    return `<span class="cat-icon ${toneClass} ${size}" aria-hidden="true"><i class="fas fa-${icon}"></i>${badge}</span>`;
 }
 
 // ========== DASHBOARD ==========
@@ -1060,8 +1094,9 @@ function updateHomeMonthNav() {
     const monthMode = currentFilter === 'month';
     nav.classList.toggle('hidden', !monthMode);
     if (!monthMode) return;
+    const ref = homeMonthRef();
     nav.querySelector('.month-label').textContent =
-        homeMonthRef().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+        `${ref.toLocaleDateString('pt-BR', { month: 'long' })} ${ref.getFullYear()}`;
     nav.querySelector('[data-month="next"]').disabled = homeMonthOffset >= HOME_MONTHS_AHEAD;
     const select = document.getElementById('filter-period');
     const option = select?.querySelector('option[value="month"]');
@@ -1244,7 +1279,7 @@ function updatePendingAndBills() {
 
     const row = (i) => `
         <li class="due-row ${i.done ? 'is-done' : ''}">
-            <span class="due-check" aria-hidden="true"><i class="fas fa-${i.done ? 'check' : 'clock'}"></i></span>
+            ${catIcon([i.title, i.sub], { badge: `<span class="cat-badge ${i.done ? 'is-done' : i.status === 'overdue' ? 'is-late' : ''}"><i class="fas fa-${i.done ? 'check' : 'clock'}"></i></span>` })}
             <div class="due-text">
                 <span class="due-title">${escapeHTML(i.title)}</span>
                 <span class="due-sub">${escapeHTML(i.sub)}</span>
@@ -1253,7 +1288,7 @@ function updatePendingAndBills() {
                 <span class="due-date">${i.done ? `${i.dateLabel} ${shortDay(i.date)}` : `Vence ${shortDay(i.date)}`}</span>
                 <span class="due-amount">${formatCurrency(i.amount)}</span>
                 ${!i.done ? statusText(i) : ''}
-                ${i.canPay ? `<button type="button" class="btn-mark-paid" data-pay-bill="${escapeHTML(i.id)}"><i class="fas fa-check"></i> Pagar</button>` : ''}
+                ${i.canPay ? `<button type="button" class="btn-mark-paid" data-pay-bill="${escapeHTML(i.id)}" aria-label="Pagar ${escapeHTML(i.title)}" title="Marcar como pago"><i class="fas fa-check"></i> Pagar</button>` : ''}
             </div>
         </li>`;
 
@@ -1284,7 +1319,7 @@ function updateRecentTransactions() {
 
     container.innerHTML = `<ul class="mini-list">${transactions.map(t => `
         <li class="mini-row">
-            <span class="mini-dot ${t.type}" aria-hidden="true"></span>
+            ${catIcon([t.category, t.description], { type: t.type, size: 'sm' })}
             <div class="mini-text">
                 <span class="mini-title">${escapeHTML(t.description || t.category)}</span>
                 <span class="mini-sub">${escapeHTML(t.category)}</span>
@@ -1735,9 +1770,7 @@ function updateCreditCardsList() {
     container.innerHTML = rows.map(({ card, installments, paid, remaining, done, status }) => `
         <div class="transaction-item ${done ? 'is-done' : ''}">
             <div class="transaction-info">
-                <div class="transaction-icon expense">
-                    <i class="fas fa-credit-card"></i>
-                </div>
+                ${catIcon([card.category || 'Compras', card.description])}
                 <div class="transaction-details">
                     <h4>${escapeHTML(card.description)}</h4>
                     <p>${escapeHTML(card.cardName)}, ${escapeHTML(card.category || 'Compras')}</p>
@@ -1984,9 +2017,7 @@ function updateBillsList() {
         return `
             <div class="bill-item">
                 <div class="transaction-info">
-                    <div class="transaction-icon expense">
-                        <i class="fas fa-file-invoice-dollar"></i>
-                    </div>
+                    ${catIcon([bill.type, bill.notes, billCategory(bill)])}
                     <div class="transaction-details">
                         <h4>${escapeHTML(bill.type)}</h4>
                         ${bill.notes ? `<p>${escapeHTML(bill.notes)}</p>` : ''}
@@ -2525,7 +2556,7 @@ function updateRecurringList() {
     const sorted = DB.recurring.slice().sort((a, b) => (a.type === b.type ? a.day - b.day : a.type === 'income' ? -1 : 1));
     container.innerHTML = `<ul class="mini-list">${sorted.map(s => `
         <li class="mini-row">
-            <span class="mini-dot ${s.type}" aria-hidden="true"></span>
+            ${catIcon([s.category, s.description], { type: s.type, size: 'sm' })}
             <div class="mini-text">
                 <span class="mini-title">${escapeHTML(s.description || s.category)}</span>
                 <span class="mini-sub">${escapeHTML(s.category)}, todo dia ${s.day}</span>
