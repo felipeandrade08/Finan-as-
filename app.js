@@ -11,6 +11,7 @@ const DB = {
     categories: [],
     investments: [],
     creditCards: [],
+    cards: [],          // configuração de cada cartão: fechamento, vencimento, limite
     monthlyBills: [],
     recurring: [],
     currentUser: null
@@ -238,6 +239,14 @@ function setupEventListeners() {
         if (!btn) return;
         const ref = homeMonthRef();
         markBillAsPaid(btn.dataset.payBill, ref.getMonth(), ref.getFullYear());
+    });
+    document.getElementById('card-settings-form')?.addEventListener('submit', handleSaveCardSettings);
+    document.getElementById('cs-name')?.addEventListener('change', () => fillCardSettings(document.getElementById('cs-name').value));
+    ['card-name', 'card-date', 'card-installments'].forEach(id =>
+        document.getElementById(id)?.addEventListener(id === 'card-installments' ? 'change' : 'input', updateCardHint));
+    document.getElementById('cc-cards')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-card-settings]');
+        if (btn) openCardSettings(btn.dataset.cardSettings);
     });
     document.getElementById('cc-month-nav')?.addEventListener('click', (e) => {
         const btn = e.target.closest('[data-month]');
@@ -472,6 +481,7 @@ async function handleLogout() {
             DB.creditCards = [];
             DB.monthlyBills = [];
             DB.recurring = [];
+            DB.cards = [];
             DB.categories = [];
             
             document.getElementById('main-app').classList.add('hidden');
@@ -590,6 +600,14 @@ async function loadUserData(userId) {
             ...doc.data()
         }));
         
+        try {
+            const cardsSnap = await window.db.collection('users').doc(userId).collection('cards').get();
+            DB.cards = cardsSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+        } catch (error) {
+            DB.cards = [];
+            console.warn('Configuração dos cartões indisponível:', error);
+        }
+
         try {
             const recurringSnap = await window.db.collection('users').doc(userId)
                 .collection('recurring').get();
@@ -1824,12 +1842,98 @@ async function handleAddCreditCard(e) {
             installmentAmount: totalAmount / installments,
             date, installments, category
         });
-        notify.success(created ? 'Compra adicionada com sucesso!' : 'Compra atualizada!');
+        const configured = !!cardSettings(cardName);
+        notify.success(created
+            ? (configured ? 'Compra adicionada! As parcelas já estão nas faturas certas.' : 'Compra adicionada! Informe o fechamento e o vencimento do cartão para as parcelas caírem no mês da fatura.')
+            : 'Compra atualizada!');
         EDITABLE.creditCards.refresh();
+        if (created && !configured) openCardSettings(cardName);
     } catch (error) {
         console.error('Erro ao salvar compra:', error);
         notify.error('Erro ao salvar compra');
     }
+}
+
+// ---------- Configuração dos cartões ----------
+function knownCardNames() {
+    const names = new Map();
+    [...DB.cards.map(c => c.name), ...DB.creditCards.map(c => c.cardName)].forEach(n => {
+        const name = String(n || '').trim();
+        if (name && !names.has(normalizeText(name))) names.set(normalizeText(name), name);
+    });
+    return [...names.values()].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+}
+
+function fillCardNameOptions() {
+    const list = document.getElementById('card-names');
+    if (list) list.innerHTML = knownCardNames().map(n => `<option value="${escapeHTML(n)}"></option>`).join('');
+}
+
+function fillCardSettings(name) {
+    const s = cardSettings(name);
+    document.getElementById('cs-closing').value = s?.closingDay ?? '';
+    document.getElementById('cs-due').value = s?.dueDay ?? '';
+    document.getElementById('cs-limit').value = s?.limit ?? '';
+}
+
+function openCardSettings(name) {
+    const card = document.getElementById('card-settings-card');
+    document.getElementById('cs-name').value = name || '';
+    fillCardSettings(name);
+    if (typeof setFormExpanded === 'function') setFormExpanded(card, true);
+    card?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById(name ? 'cs-closing' : 'cs-name')?.focus({ preventScroll: true });
+}
+
+async function handleSaveCardSettings(e) {
+    e.preventDefault();
+    const name = document.getElementById('cs-name').value.trim();
+    const closingDay = parseInt(document.getElementById('cs-closing').value, 10);
+    const dueDay = parseInt(document.getElementById('cs-due').value, 10);
+    const limitRaw = document.getElementById('cs-limit').value;
+    const limit = limitRaw === '' ? null : parseAmount(limitRaw);
+    if (!name || !(closingDay >= 1 && closingDay <= 31) || !(dueDay >= 1 && dueDay <= 31)) {
+        notify.error('Informe o cartão e os dias de fechamento e vencimento (1 a 31).');
+        return;
+    }
+    if (limit !== null && !(limit >= 0)) {
+        notify.error('Informe um limite válido, por exemplo 5.000,00.');
+        return;
+    }
+    try {
+        const existing = cardSettings(name);
+        const ref = window.db.collection('users').doc(window.auth.currentUser.uid).collection('cards').doc(existing?.id);
+        const data = { name, closingDay, dueDay, limit, updatedAt: serverTimestamp() };
+        await ref.set(data);
+        if (existing) Object.assign(existing, data);
+        else DB.cards.push({ id: ref.id, ...data });
+        document.getElementById('card-settings-form').reset();
+        notify.success(`${name}: fecha dia ${closingDay} e vence dia ${dueDay}. As parcelas foram reorganizadas pelas faturas.`);
+        updateCreditCardsList();
+    } catch (error) {
+        console.error('Erro ao salvar cartão:', error);
+        notify.error('Não foi possível salvar o cartão. Tente de novo.');
+    }
+}
+
+const dayMonth = (date) => date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+
+// Aviso no formulário: em qual fatura a compra vai entrar.
+function updateCardHint() {
+    const hint = document.getElementById('card-hint');
+    if (!hint) return;
+    const cardName = document.getElementById('card-name').value.trim();
+    const date = document.getElementById('card-date').value;
+    if (!cardName || !date) { hint.classList.add('hidden'); return; }
+    const invoice = firstInvoiceFor({ cardName, date });
+    hint.classList.remove('hidden');
+    if (!invoice) {
+        hint.innerHTML = `<i class="fas fa-circle-info"></i> Para a parcela cair no mês certo, <button type="button" class="link-btn" data-open-settings>informe o fechamento e o vencimento do ${escapeHTML(cardName)}</button>.`;
+        hint.querySelector('[data-open-settings]').addEventListener('click', () => openCardSettings(cardName));
+        return;
+    }
+    const n = parseInt(document.getElementById('card-installments').value, 10) || 1;
+    hint.innerHTML = `<i class="fas fa-calendar-check"></i> Entra na fatura que fecha em <strong>${dayMonth(invoice.closing)}</strong> e vence em <strong>${dayMonth(invoice.due)}</strong>${n > 1 ? `. As outras ${n - 1} parcelas vencem nos meses seguintes` : ''}.`;
 }
 
 // Um cartão escuro por cartão de crédito: fatura do mês, o que ainda vai cair e as categorias que mais pesam.
@@ -1846,13 +1950,16 @@ function updateCardInvoices() {
         nav.querySelector('.month-label').textContent = `${ref.toLocaleDateString('pt-BR', { month: 'long' })} ${ref.getFullYear()}`;
         nav.querySelector('[data-month="next"]').disabled = ccMonthOffset >= HOME_MONTHS_AHEAD;
     }
-    document.querySelector('.cc-overview')?.classList.toggle('hidden', DB.creditCards.length === 0);
-    if (!DB.creditCards.length) { box.innerHTML = ''; return; }
+    document.querySelector('.cc-overview')?.classList.toggle('hidden', DB.creditCards.length === 0 && DB.cards.length === 0);
+    if (!DB.creditCards.length && !DB.cards.length) { box.innerHTML = ''; return; }
 
     const groups = {};
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    DB.cards.forEach(c => { groups[normalizeText(c.name.trim())] = { name: c.name.trim(), invoice: 0, open: 0, purchases: 0, categories: {}, items: [], pending: 0 }; });
     DB.creditCards.forEach(card => {
         const name = (card.cardName || 'Cartão').trim();
-        const g = groups[name.toLowerCase()] ||= { name, invoice: 0, open: 0, purchases: 0, categories: {}, items: [] };
+        const g = groups[normalizeText(name)] ||= { name, invoice: 0, open: 0, purchases: 0, categories: {}, items: [], pending: 0 };
+        getInstallments(card).forEach(inst => { if (parseLocalDate(inst.date) >= today) g.pending += inst.amount; });
         getInstallments(card).forEach(inst => {
             const k = keyOf(inst.date);
             if (k === key) {
@@ -1871,19 +1978,44 @@ function updateCardInvoices() {
         const logo = brand ? brandTile(brand, { size: 'sm' }) : `<span class="cat-icon sm cc-generic" aria-hidden="true"><i class="fas fa-credit-card"></i></span>`;
         const tint = brand ? brand.c : '#14897A';
         const cats = Object.entries(g.categories).sort((a, b) => b[1] - a[1]).slice(0, 3);
-        const status = g.invoice > 0 ? (ccMonthOffset < 0 ? 'Fechada' : ccMonthOffset === 0 ? 'Aberta' : 'Prevista') : 'Sem fatura';
+        const cfg = cardSettings(g.name);
+        let status = g.invoice > 0 ? 'Prevista' : 'Sem fatura';
+        let dates = '';
+        if (cfg) {
+            // Fatura que vence no mês mostrado: fecha no mesmo mês (se vence depois do fechamento) ou no anterior.
+            const dueDay = parseInt(cfg.dueDay, 10), closingDay = parseInt(cfg.closingDay, 10);
+            const y = ref.getFullYear(), m = ref.getMonth();
+            const due = new Date(y, m, Math.min(dueDay, daysInMonth(y, m)));
+            const cm = m - (dueDay > closingDay ? 0 : 1);
+            const closing = new Date(y, cm, Math.min(closingDay, daysInMonth(y, cm)));
+            if (g.invoice > 0) status = today < closing ? 'Aberta' : today <= due ? 'Fechada' : 'Vencida';
+            dates = `<div class="cc-dates"><span>Fecha em <strong>${dayMonth(closing)}</strong></span><span>Vence em <strong>${dayMonth(due)}</strong></span></div>`;
+        } else {
+            dates = `<button type="button" class="cc-setup" data-card-settings="${escapeHTML(g.name)}"><i class="fas fa-calendar-plus"></i> Informar fechamento e vencimento</button>`;
+        }
+        const limit = cfg && cfg.limit > 0 ? Number(cfg.limit) : 0;
+        const available = round2(limit - g.pending);
+        const limitBlock = limit ? `
+            <div class="cc-limit">
+                <div class="cc-limit-head"><span>Limite disponível</span><strong class="${available < 0 ? 'is-over' : ''}">${formatCurrency(available)}</strong></div>
+                <div class="cc-limit-bar"><span style="width:${Math.min(100, Math.max(0, (g.pending / limit) * 100))}%"></span></div>
+                <span class="cc-limit-foot">de ${formatCurrency(limit)}</span>
+            </div>` : '';
         return `
         <article class="cc-card" style="--tint:${tint}">
             <div class="cc-card-top">
                 ${logo}
                 <h4 class="cc-card-name">${escapeHTML(g.name)}</h4>
-                <span class="cc-status ${g.invoice > 0 ? '' : 'is-empty'}">${status}</span>
+                <span class="cc-status ${g.invoice > 0 ? '' : 'is-empty'} ${status === 'Fechada' ? 'is-closed' : ''}">${status}</span>
+                <button type="button" class="cc-gear" data-card-settings="${escapeHTML(g.name)}" aria-label="Configurar ${escapeHTML(g.name)}" title="Fechamento, vencimento e limite"><i class="fas fa-gear"></i></button>
             </div>
+            ${dates}
             <dl class="cc-figures">
                 <div><dt>Fatura</dt><dd>${formatCurrency(g.invoice)}</dd></div>
                 <div><dt>Parcelas</dt><dd>${g.purchases}</dd></div>
                 <div><dt>Ainda vai cair</dt><dd class="is-open">${formatCurrency(g.open)}</dd></div>
             </dl>
+            ${limitBlock}
             ${cats.length ? `
             <div class="cc-cats">
                 <span class="cc-cats-title">Top categorias</span>
@@ -1895,6 +2027,8 @@ function updateCardInvoices() {
 }
 
 function updateCreditCardsList() {
+    fillCardNameOptions();
+    updateCardHint();
     updateCardInvoices();
     const container = document.getElementById('credit-cards-list');
     if (!container) return;
@@ -1923,7 +2057,9 @@ function updateCreditCardsList() {
         let status;
         if (current) status = `Parcela ${current.number} de ${current.count} em ${currentMonthName()}: ${formatCurrency(current.amount)}`;
         else if (done) status = 'Quitada';
-        else status = `Começa em ${parseLocalDate(installments[0].date).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}`;
+        else status = firstInvoiceFor(card)
+            ? `1ª parcela na fatura que vence em ${formatDate(installments[0].date)}`
+            : `Começa em ${parseLocalDate(installments[0].date).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })}`;
         return { card, installments, current, paid, remaining, done, status };
     }).sort((a, b) => (a.done - b.done) || (parseLocalDate(b.card.date) - parseLocalDate(a.card.date)));
 
@@ -2351,7 +2487,8 @@ function handleBackup() {
         creditCards: DB.creditCards,
         monthlyBills: DB.monthlyBills,
         categories: DB.categories,
-        recurring: DB.recurring
+        recurring: DB.recurring,
+        cards: DB.cards
     };
     
     const dataStr = JSON.stringify(data, null, 2);
@@ -2365,7 +2502,7 @@ function handleBackup() {
     notify.success('Backup realizado com sucesso!');
 }
 
-const USER_COLLECTIONS = ['transactions', 'budgets', 'goals', 'investments', 'creditCards', 'monthlyBills', 'categories', 'recurring'];
+const USER_COLLECTIONS = ['transactions', 'budgets', 'goals', 'investments', 'creditCards', 'monthlyBills', 'categories', 'recurring', 'cards'];
 
 // Apaga todos os documentos das coleções do usuário no Supabase.
 async function deleteAllUserDocs(userId) {
@@ -2461,6 +2598,7 @@ function handleRestore(e) {
             DB.creditCards = restored.creditCards;
             DB.monthlyBills = restored.monthlyBills;
             DB.recurring = restored.recurring;
+            DB.cards = restored.cards || [];
             DB.categories = restored.categories.length ? restored.categories : await seedDefaultCategories(userId);
 
             notify.success('Backup restaurado com sucesso!');
@@ -2497,6 +2635,7 @@ async function handleClearData() {
         DB.creditCards = [];
         DB.monthlyBills = [];
         DB.recurring = [];
+        DB.cards = [];
         DB.categories = await seedDefaultCategories(userId);
 
         notify.success('Todos os dados foram apagados com sucesso!');
@@ -2521,21 +2660,56 @@ function toISODate(date) {
 
 // Parcelas de uma compra no cartão: a 1ª cai no mês da compra, as demais
 // nos meses seguintes, no mesmo dia (ou no último dia, em meses mais curtos).
+// Configuração do cartão pelo nome (sem diferenciar maiúsculas e acentos).
+function cardSettings(name) {
+    const key = normalizeText(String(name || '').trim());
+    return DB.cards.find(c => normalizeText(String(c.name || '').trim()) === key) || null;
+}
+
+// Fatura em que uma compra entra: compras a partir do dia de fechamento vão para a fatura seguinte.
+// Devolve as datas de fechamento e vencimento dessa fatura (ou null se o cartão não tiver configuração).
+function firstInvoiceFor(card) {
+    const s = cardSettings(card.cardName);
+    const start = parseLocalDate(card.date);
+    if (!s || isNaN(start)) return null;
+    const closingDay = Math.min(Math.max(parseInt(s.closingDay, 10) || 1, 1), 31);
+    const dueDay = Math.min(Math.max(parseInt(s.dueDay, 10) || 1, 1), 31);
+    const y = start.getFullYear();
+    let closeMonth = start.getMonth();
+    if (start.getDate() >= Math.min(closingDay, daysInMonth(y, closeMonth))) closeMonth += 1;
+    const dueMonth = closeMonth + (dueDay > closingDay ? 0 : 1);
+    return {
+        closing: new Date(y, closeMonth, Math.min(closingDay, daysInMonth(y, closeMonth))),
+        due: new Date(y, dueMonth, Math.min(dueDay, daysInMonth(y, dueMonth))),
+        dueMonthIndex: dueMonth, year: y, dueDay
+    };
+}
+
+// Parcelas de uma compra no cartão. Com fechamento e vencimento configurados, cada parcela
+// cai no dia de vencimento da fatura (a 1ª na fatura em que a compra entrou). Sem configuração,
+// a 1ª cai no mês da compra, no mesmo dia, e as demais nos meses seguintes.
 function getInstallments(card) {
     const total = Number(card.totalAmount) || 0;
     const count = Math.max(1, parseInt(card.installments, 10) || 1);
     const base = round2(total / count);
     const start = parseLocalDate(card.date);
     if (isNaN(start)) return [];
+    const invoice = firstInvoiceFor(card);
 
     return Array.from({ length: count }, (_, i) => {
-        const year = start.getFullYear();
-        const month = start.getMonth() + i;
-        const day = Math.min(start.getDate(), daysInMonth(year, month));
+        let date;
+        if (invoice) {
+            const month = invoice.dueMonthIndex + i;
+            date = new Date(invoice.year, month, Math.min(invoice.dueDay, daysInMonth(invoice.year, month)));
+        } else {
+            const year = start.getFullYear();
+            const month = start.getMonth() + i;
+            date = new Date(year, month, Math.min(start.getDate(), daysInMonth(year, month)));
+        }
         return {
             number: i + 1,
             count,
-            date: toISODate(new Date(year, month, day)),
+            date: toISODate(date),
             amount: i === count - 1 ? round2(total - base * (count - 1)) : base
         };
     });

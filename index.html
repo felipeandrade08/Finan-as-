@@ -8,7 +8,7 @@
   <title>FinControl Pro</title>
 
   <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles-modern.css?v=7.3.0">
+  <link rel="stylesheet" href="styles-modern.css?v=7.4.0">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="icon.svg?v=3">
@@ -704,6 +704,30 @@
         <div class="cc-cards" id="cc-cards"></div>
       </section>
 
+      <div class="card" id="card-settings-card">
+        <h3 class="card-title">Configurar cartão</h3>
+        <p class="card-note">Com o dia de fechamento e o de vencimento, cada parcela entra no mês em que a fatura vence, e não no mês da compra.</p>
+        <form id="card-settings-form" class="form-grid">
+          <div class="form-group">
+            <label for="cs-name">Cartão *</label>
+            <input type="text" id="cs-name" list="card-names" placeholder="Ex: Nubank" autocomplete="off" required>
+          </div>
+          <div class="form-group">
+            <label for="cs-closing">Dia de fechamento *</label>
+            <input type="number" id="cs-closing" min="1" max="31" inputmode="numeric" placeholder="Ex: 3" required>
+          </div>
+          <div class="form-group">
+            <label for="cs-due">Dia de vencimento *</label>
+            <input type="number" id="cs-due" min="1" max="31" inputmode="numeric" placeholder="Ex: 10" required>
+          </div>
+          <div class="form-group">
+            <label for="cs-limit">Limite (opcional)</label>
+            <input type="number" id="cs-limit" min="0" step="0.01" placeholder="0,00">
+          </div>
+          <button type="submit" class="btn btn-primary form-full"><i class="fas fa-check"></i> Salvar cartão</button>
+        </form>
+      </div>
+
       <div class="card">
         <h3 class="card-title">Compras no cartão</h3>
         <div id="credit-cards-list"></div>
@@ -715,7 +739,8 @@
         <form id="credit-card-form" class="form-grid">
           <div class="form-group">
             <label for="card-name">Nome do cartão *</label>
-            <input type="text" id="card-name" placeholder="Ex: Nubank, Inter" required>
+            <input type="text" id="card-name" placeholder="Ex: Nubank, Inter" list="card-names" autocomplete="off" required>
+            <datalist id="card-names"></datalist>
           </div>
           <div class="form-group">
             <label for="card-description">Descrição *</label>
@@ -757,6 +782,7 @@
               <option value="Outros">Outros</option>
             </select>
           </div>
+          <p class="card-hint form-full hidden" id="card-hint"></p>
           <button type="submit" class="btn btn-primary form-full">
             <i class="fas fa-plus"></i> Adicionar compra
           </button>
@@ -968,13 +994,13 @@
     key: 'sb_publishable_yKQLUlTSggZqfVM9d2JPLQ_sMo7U80B'
   };
 </script>
-<script src="supabase-store.js?v=7.3.0"></script>
+<script src="supabase-store.js?v=7.4.0"></script>
 
-<script src="brand-icons.js?v=7.3.0"></script>
-<script src="app.js?v=7.3.0"></script>
-<script src="app-charts.js?v=7.3.0"></script>
-<script src="app-notifications.js?v=7.3.0"></script>
-<script src="app-export.js?v=7.3.0"></script>
+<script src="brand-icons.js?v=7.4.0"></script>
+<script src="app.js?v=7.4.0"></script>
+<script src="app-charts.js?v=7.4.0"></script>
+<script src="app-notifications.js?v=7.4.0"></script>
+<script src="app-export.js?v=7.4.0"></script>
 
 <script>
   // ---- PWA: cache para abrir offline ----
