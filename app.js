@@ -78,7 +78,7 @@ function sortByDate(list) {
         .map(x => x.item);
 }
 
-// Executa operações em lotes de até 500 (limite do Firestore por batch).
+// Executa operações em lotes de até 500 registros.
 async function commitInChunks(refs, operation) {
     for (let i = 0; i < refs.length; i += 500) {
         const batch = window.db.batch();
@@ -94,8 +94,10 @@ document.addEventListener('DOMContentLoaded', () => {
     loadTheme();
     setupEventListeners();
     
-    // Firebase Auth State Observer
+    // Sessão do Supabase: entra direto no app se já houver login salvo.
     if (window.auth) {
+        if (window.authRedirectError) showAlert('login-error', getAuthErrorMessage({ message: window.authRedirectError }));
+        window.auth.onPasswordRecovery(handlePasswordRecovery);
         window.auth.onAuthStateChanged(async (user) => {
             document.getElementById('loading-screen').style.display = 'none';
             
@@ -106,8 +108,10 @@ document.addEventListener('DOMContentLoaded', () => {
                     name: user.displayName || user.email.split('@')[0],
                     email: user.email
                 };
+                document.getElementById('login-page').classList.add('hidden');
+                document.getElementById('register-page').classList.add('hidden');
                 
-                await loadUserDataFromFirebase(user.uid);
+                await loadUserData(user.uid);
                 try {
                     await syncRecurring();
                 } catch (error) {
@@ -116,13 +120,15 @@ document.addEventListener('DOMContentLoaded', () => {
                 showMainApp();
             } else {
                 console.log('❌ Nenhum usuário autenticado');
+                document.getElementById('main-app').classList.add('hidden');
+                document.getElementById('register-page').classList.add('hidden');
                 document.getElementById('login-page').classList.remove('hidden');
             }
         });
     } else {
-        console.error('Firebase não está configurado!');
+        console.error('Supabase não está configurado!');
         document.getElementById('loading-screen').style.display = 'none';
-        alert('Firebase não configurado. Por favor, adicione suas credenciais no HTML.');
+        showAlert('login-error', 'Não foi possível conectar ao servidor. Recarregue a página.');
         document.getElementById('login-page').classList.remove('hidden');
     }
     
@@ -143,6 +149,9 @@ function setupEventListeners() {
     });
 
     document.getElementById('login-form')?.addEventListener('submit', handleLogin);
+    document.getElementById('google-login')?.addEventListener('click', () => handleGoogleLogin('login-error'));
+    document.getElementById('google-register')?.addEventListener('click', () => handleGoogleLogin('register-error'));
+    document.getElementById('forgot-password')?.addEventListener('click', handleForgotPassword);
     document.getElementById('register-form')?.addEventListener('submit', handleRegister);
 
     // Navigation
@@ -359,43 +368,24 @@ async function handleRegister(e) {
         return;
     }
 
+    const submit = e.submitter || e.target.querySelector('[type="submit"]');
+    if (submit) submit.disabled = true;
     try {
-        const userCredential = await window.auth.createUserWithEmailAndPassword(email, password);
-        const user = userCredential.user;
-        
-        await user.updateProfile({ displayName: name });
-        
-        await window.db.collection('users').doc(user.uid).set({
-            name: name,
-            email: email,
-            createdAt: firebase.firestore.FieldValue.serverTimestamp()
-        });
-        
-        const batch = window.db.batch();
-        DEFAULT_CATEGORIES.forEach((cat) => {
-            const ref = window.db.collection('users').doc(user.uid).collection('categories').doc();
-            batch.set(ref, {
-                name: cat.name,
-                type: cat.type,
-                createdAt: firebase.firestore.FieldValue.serverTimestamp()
-            });
-        });
-        await batch.commit();
-        
+        hideAlert('register-error');
+        const { needsConfirmation } = await window.auth.signUp(email, password, name);
         console.log('✅ Usuário registrado:', email);
-        
-        showAlert('register-success', 'Conta criada com sucesso! Redirecionando...');
-        
-        setTimeout(() => {
-            hideAlert('register-success');
-            document.getElementById('register-page').classList.add('hidden');
-            document.getElementById('login-page').classList.remove('hidden');
-            document.getElementById('register-form').reset();
-        }, 2000);
-        
+        document.getElementById('register-form').reset();
+        if (needsConfirmation) {
+            // As categorias padrão são criadas no primeiro acesso, depois da confirmação.
+            showAlert('register-success', `Conta criada! Enviamos um link para ${email}. Abra o e-mail para confirmar e depois entre.`);
+        } else {
+            showAlert('register-success', 'Conta criada com sucesso! Entrando...');
+        }
     } catch (error) {
         console.error('Erro ao registrar:', error);
-        showAlert('register-error', getFirebaseErrorMessage(error.code));
+        showAlert('register-error', getAuthErrorMessage(error));
+    } finally {
+        if (submit) submit.disabled = false;
     }
 }
 
@@ -408,12 +398,55 @@ async function handleLogin(e) {
     console.log('Tentando login...');
 
     try {
-        await window.auth.signInWithEmailAndPassword(email, password);
-        console.log('✅ Login bem-sucedido!');
         hideAlert('login-error');
+        await window.auth.signInWithPassword(email, password);
+        console.log('✅ Login bem-sucedido!');
     } catch (error) {
         console.error('Erro ao fazer login:', error);
-        showAlert('login-error', getFirebaseErrorMessage(error.code));
+        showAlert('login-error', getAuthErrorMessage(error));
+    }
+}
+
+// Login com Google: o navegador vai para o Google e volta para o app já logado.
+async function handleGoogleLogin(alertId) {
+    try {
+        hideAlert(alertId);
+        await window.auth.signInWithGoogle();
+    } catch (error) {
+        console.error('Erro no login com Google:', error);
+        showAlert(alertId, getAuthErrorMessage(error));
+    }
+}
+
+// "Esqueci a senha": manda o link de redefinição para o e-mail digitado.
+async function handleForgotPassword() {
+    const typed = document.getElementById('login-email').value.trim();
+    const email = typed || (prompt('Qual é o e-mail da sua conta?') || '').trim();
+    if (!email) return;
+    try {
+        hideAlert('login-error');
+        await window.auth.resetPassword(email);
+        showAlert('login-success', `Se houver uma conta com ${email}, enviamos um link para criar uma nova senha.`);
+    } catch (error) {
+        console.error('Erro ao pedir nova senha:', error);
+        showAlert('login-error', getAuthErrorMessage(error));
+    }
+}
+
+// Abriu o link do e-mail de redefinição: pede a nova senha.
+async function handlePasswordRecovery() {
+    const password = prompt('Digite sua nova senha (mínimo de 8 caracteres):');
+    if (!password) return;
+    if (password.length < 8) {
+        notify.error('A senha precisa ter pelo menos 8 caracteres. Peça o link de novo.');
+        return;
+    }
+    try {
+        await window.auth.updatePassword(password);
+        notify.success('Senha alterada!');
+    } catch (error) {
+        console.error('Erro ao trocar a senha:', error);
+        notify.error(getAuthErrorMessage(error));
     }
 }
 
@@ -429,6 +462,8 @@ async function handleLogout() {
             DB.investments = [];
             DB.creditCards = [];
             DB.monthlyBills = [];
+            DB.recurring = [];
+            DB.categories = [];
             
             document.getElementById('main-app').classList.add('hidden');
             document.getElementById('login-page').classList.remove('hidden');
@@ -440,29 +475,39 @@ async function handleLogout() {
     }
 }
 
-function getFirebaseErrorMessage(errorCode) {
+function getAuthErrorMessage(error) {
+    const code = error?.code || '';
+    const message = (error?.message || '').toLowerCase();
     const errors = {
-        'auth/email-already-in-use': 'Este email já está cadastrado',
-        'auth/invalid-email': 'Email inválido',
-        'auth/weak-password': 'Senha muito fraca (mínimo 8 caracteres)',
-        'auth/user-not-found': 'Usuário não encontrado',
-        'auth/wrong-password': 'Senha incorreta',
-        // Firebase Auth can return invalid-credential for either an unknown email or a wrong password.
-        'auth/invalid-credential': 'E-mail ou senha incorretos. Confira os dados e tente novamente.',
-        'auth/invalid-login-credentials': 'E-mail ou senha incorretos. Confira os dados e tente novamente.',
-        'auth/user-disabled': 'Esta conta está desativada. Entre em contato com o suporte.',
-        'auth/operation-not-allowed': 'O login por e-mail e senha não está habilitado no Firebase.',
-        'auth/too-many-requests': 'Muitas tentativas. Aguarde um pouco e tente novamente.',
-        'auth/network-request-failed': 'Erro de conexão. Verifique sua internet.'
+        user_already_exists: 'Este e-mail já está cadastrado. Entre com ele ou use "Esqueci a senha".',
+        email_exists: 'Este e-mail já está cadastrado. Entre com ele ou use "Esqueci a senha".',
+        email_address_invalid: 'E-mail inválido',
+        validation_failed: 'Confira o e-mail e a senha.',
+        weak_password: 'Senha muito fraca. Use pelo menos 8 caracteres, com letras e números.',
+        invalid_credentials: 'E-mail ou senha incorretos. Confira os dados e tente novamente.',
+        email_not_confirmed: 'Confirme seu e-mail antes de entrar. O link foi enviado quando você criou a conta.',
+        user_banned: 'Esta conta está desativada. Entre em contato com o suporte.',
+        signup_disabled: 'Novos cadastros estão desativados no momento.',
+        email_provider_disabled: 'O login por e-mail e senha não está habilitado.',
+        provider_disabled: 'O login com Google ainda não foi ativado no Supabase.',
+        over_request_rate_limit: 'Muitas tentativas. Aguarde um pouco e tente novamente.',
+        over_email_send_rate_limit: 'Muitos e-mails enviados. Aguarde alguns minutos e tente novamente.',
+        same_password: 'A nova senha precisa ser diferente da atual.',
+        unauthenticated: 'Sua sessão expirou. Entre de novo.'
     };
-    
-    return errors[errorCode] || 'Erro desconhecido. Tente novamente';
+    if (errors[code]) return errors[code];
+    if (message.includes('provider is not enabled')) return errors.provider_disabled;
+    if (message.includes('invalid login credentials')) return errors.invalid_credentials;
+    if (message.includes('email not confirmed')) return errors.email_not_confirmed;
+    if (message.includes('access_denied') || message.includes('access denied')) return 'Login com Google cancelado.';
+    if (message.includes('failed to fetch') || message.includes('network')) return 'Erro de conexão. Verifique sua internet.';
+    return 'Erro desconhecido. Tente novamente';
 }
 
 // ========== CARREGAR DADOS DO FIREBASE ==========
-async function loadUserDataFromFirebase(userId) {
+async function loadUserData(userId) {
     try {
-        console.log('📊 Carregando dados do Firebase...');
+        console.log('📊 Carregando dados...');
         
         const categoriesSnap = await window.db.collection('users').doc(userId)
             .collection('categories').get();
@@ -473,7 +518,13 @@ async function loadUserDataFromFirebase(userId) {
                 ...doc.data()
             }));
         } else {
-            DB.categories = DEFAULT_CATEGORIES.map(c => ({ ...c }));
+            // Primeiro acesso (cadastro por e-mail confirmado ou login com Google): cria as categorias padrão.
+            try {
+                DB.categories = await seedDefaultCategories(userId);
+            } catch (error) {
+                console.warn('Não foi possível criar as categorias padrão:', error);
+                DB.categories = DEFAULT_CATEGORIES.map(c => ({ ...c }));
+            }
         }
         
         const transactionsSnap = await window.db.collection('users').doc(userId)
@@ -536,10 +587,10 @@ async function loadUserDataFromFirebase(userId) {
             DB.recurring = recurringSnap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
         } catch (error) {
             DB.recurring = [];
-            console.warn('Lançamentos fixos indisponíveis (verifique as regras do Firestore):', error);
+            console.warn('Lançamentos fixos indisponíveis (verifique a tabela user_documents no Supabase):', error);
         }
 
-        console.log('✅ Dados carregados do Firebase:', {
+        console.log('✅ Dados carregados:', {
             transactions: DB.transactions.length,
             budgets: DB.budgets.length,
             goals: DB.goals.length,
@@ -580,7 +631,7 @@ function showMainApp() {
 // Ao recuperar a conexão, recarrega os dados que podem não ter vindo offline.
 window.addEventListener('online', async () => {
     if (!DB.currentUser || !window.auth?.currentUser) return;
-    await loadUserDataFromFirebase(window.auth.currentUser.uid);
+    await loadUserData(window.auth.currentUser.uid);
     await syncRecurring().catch(error => console.error(error));
     refreshCurrentPage();
     notify.success('Conexão restabelecida. Dados atualizados.');
@@ -673,7 +724,7 @@ async function handleAddTransaction(e) {
         } catch (error) {
             console.error('Erro ao criar lançamento fixo:', error);
             notify.error(error?.code === 'permission-denied'
-                ? 'O Firestore recusou a coleção "recurring". Libere-a nas regras de segurança (veja o README).'
+                ? 'O servidor recusou os lançamentos fixos. Confira a migração do Supabase (veja o README).'
                 : 'Erro ao criar lançamento fixo.');
         }
         return;
@@ -1774,7 +1825,7 @@ async function markBillAsPaid(billId, month, year) {
         };
         const txRef = await userRef.collection('transactions').add({
             ...transaction,
-            createdAt: firebase.firestore.FieldValue.serverTimestamp()
+            createdAt: serverTimestamp()
         });
         DB.transactions.push({ id: txRef.id, userId, ...transaction });
 
@@ -2032,7 +2083,7 @@ async function handleAddCategory() {
             .collection('categories').add({
                 name,
                 type,
-                createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                createdAt: serverTimestamp()
             });
         
         DB.categories.push({
@@ -2125,7 +2176,7 @@ function handleBackup() {
 
 const USER_COLLECTIONS = ['transactions', 'budgets', 'goals', 'investments', 'creditCards', 'monthlyBills', 'categories', 'recurring'];
 
-// Apaga todos os documentos das coleções do usuário no Firestore.
+// Apaga todos os documentos das coleções do usuário no Supabase.
 async function deleteAllUserDocs(userId) {
     const refs = [];
     for (const collection of USER_COLLECTIONS) {
@@ -2133,7 +2184,7 @@ async function deleteAllUserDocs(userId) {
             const snapshot = await window.db.collection('users').doc(userId).collection(collection).get();
             snapshot.docs.forEach(doc => refs.push(doc.ref));
         } catch (error) {
-            // Coleção nova ainda não liberada nas regras do Firestore: segue com as demais.
+            // Coleção nova ainda não liberada nas regras do banco: segue com as demais.
             if (collection === 'recurring' && error?.code === 'permission-denied') continue;
             throw error;
         }
@@ -2141,14 +2192,14 @@ async function deleteAllUserDocs(userId) {
     await commitInChunks(refs, (batch, ref) => batch.delete(ref));
 }
 
-// Grava as categorias padrão no Firestore e devolve a lista com ids.
+// Grava as categorias padrão no Supabase e devolve a lista com ids.
 async function seedDefaultCategories(userId) {
     const colRef = window.db.collection('users').doc(userId).collection('categories');
     const items = DEFAULT_CATEGORIES.map(cat => ({ ref: colRef.doc(), ...cat }));
     await commitInChunks(items, (batch, it) => batch.set(it.ref, {
         name: it.name,
         type: it.type,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        createdAt: serverTimestamp()
     }));
     return items.map(it => ({ id: it.ref.id, name: it.name, type: it.type }));
 }
@@ -2190,7 +2241,7 @@ function handleRestore(e) {
 
             await deleteAllUserDocs(userId);
 
-            // Grava cada item no Firestore, mantendo o id original quando existir.
+            // Grava cada item no Supabase, mantendo o id original quando existir.
             const writes = [];
             const restored = {};
             for (const collection of USER_COLLECTIONS) {
@@ -2209,7 +2260,7 @@ function handleRestore(e) {
             }
             await commitInChunks(writes, (batch, w) => batch.set(w.ref, {
                 ...w.fields,
-                createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                createdAt: serverTimestamp()
             }));
 
             DB.transactions = restored.transactions;
@@ -2389,7 +2440,7 @@ async function syncRecurring() {
                 seriesId: series.id
             };
             const ref = userRef.collection('transactions').doc(`${series.id}_${key}`);
-            await ref.set({ ...transaction, createdAt: firebase.firestore.FieldValue.serverTimestamp() });
+            await ref.set({ ...transaction, createdAt: serverTimestamp() });
             created.push({ id: ref.id, ...transaction });
             existing.add(key);
         }
@@ -2409,7 +2460,7 @@ async function createRecurring({ type, amount, category, description, date }) {
     };
     const ref = await userRef.collection('recurring').add({
         ...series,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        createdAt: serverTimestamp()
     });
     DB.recurring.push({ id: ref.id, ...series });
     return syncRecurring();
@@ -2579,7 +2630,7 @@ async function saveRecord(collection, data, defaultsOnCreate = {}) {
         const id = editing.id;
         await colRef.doc(id).update({
             ...data,
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            updatedAt: serverTimestamp()
         });
         const index = list.findIndex(item => item.id === id);
         if (index >= 0) list[index] = { ...list[index], ...data };
@@ -2590,7 +2641,7 @@ async function saveRecord(collection, data, defaultsOnCreate = {}) {
     const record = { ...defaultsOnCreate, ...data };
     const docRef = await colRef.add({
         ...record,
-        createdAt: firebase.firestore.FieldValue.serverTimestamp()
+        createdAt: serverTimestamp()
     });
     list.push({ id: docRef.id, userId, ...record });
     document.getElementById(EDITABLE[collection].form)?.reset();
@@ -2730,7 +2781,7 @@ async function addToGoal(id) {
         await window.db.collection('users').doc(userId).collection('goals').doc(id).update({
             currentAmount,
             deposits,
-            updatedAt: firebase.firestore.FieldValue.serverTimestamp()
+            updatedAt: serverTimestamp()
         });
         goal.currentAmount = currentAmount;
         goal.deposits = deposits;

@@ -1,6 +1,6 @@
 # FinControl Pro
 
-Aplicação web de controle financeiro pessoal, desenvolvida em HTML, CSS e JavaScript, com autenticação e armazenamento em nuvem pelo Firebase.
+Aplicação web de controle financeiro pessoal, desenvolvida em HTML, CSS e JavaScript, com login (e-mail ou Google) e armazenamento em nuvem pelo Supabase.
 
 O projeto reúne em um só lugar o acompanhamento de receitas, despesas, orçamentos, metas, investimentos, cartões e contas. A interface é responsiva e pode ser instalada como aplicativo em dispositivos compatíveis (PWA).
 
@@ -24,8 +24,8 @@ O projeto reúne em um só lugar o acompanhamento de receitas, despesas, orçame
 ## Tecnologias
 
 - HTML5, CSS3 e JavaScript (sem framework de interface).
-- Firebase Authentication para autenticação.
-- Cloud Firestore para persistência dos dados.
+- Supabase Auth para login com e-mail/senha e com Google.
+- Supabase (Postgres) para persistência dos dados, com RLS por usuário.
 - Chart.js para gráficos.
 - Fonte Instrument Sans (licença SIL OFL), servida pelo próprio app em `fonts/`.
 - jsPDF para relatórios PDF.
@@ -38,6 +38,7 @@ O projeto reúne em um só lugar o acompanhamento de receitas, despesas, orçame
 | --- | --- |
 | `index.html` | Estrutura da aplicação, configuração e carregamento dos módulos |
 | `styles-modern.css` | Design system (cores, tipografia), componentes, temas claro/escuro e responsividade |
+| `supabase-store.js` | Conexão com o Supabase: login (e-mail, Google, nova senha) e leitura/gravação dos dados do usuário |
 | `app.js` | Autenticação, dados e funcionalidades principais |
 | `app-charts.js` | Gráficos e indicadores |
 | `app-notifications.js` | Notificações e avisos |
@@ -47,11 +48,11 @@ O projeto reúne em um só lugar o acompanhamento de receitas, despesas, orçame
 | `icon.svg`, `icon-*.png`, `favicon-48.png`, `apple-touch-icon.png` | Ícone do app (símbolo "F") em todos os tamanhos, incluindo maskable |
 | `logo-fincontrol-pro.svg`, `logo-fincontrol-pro-dark.svg` | Logo completa para fundo claro e escuro |
 | `fonts/` | Fonte Instrument Sans e sua licença |
-| `firestore.rules` | Regras de segurança recomendadas para o Firestore |
+| `supabase/migrations/` | Tabela `user_documents` e regras de acesso (RLS) do banco |
 
 ## Executar localmente
 
-É necessário servir os arquivos por HTTP(S). Abrir o `index.html` diretamente pelo explorador de arquivos não é recomendado, pois recursos como Firebase e Service Worker dependem de uma origem válida.
+É necessário servir os arquivos por HTTP(S). Abrir o `index.html` diretamente pelo explorador de arquivos não é recomendado, pois o login com Google e o Service Worker dependem de uma origem válida.
 
 Com Python instalado:
 
@@ -65,46 +66,41 @@ Depois, acesse:
 http://localhost:8080
 ```
 
-Também é possível publicar em GitHub Pages, Netlify, Vercel ou Firebase Hosting.
+Também é possível publicar em GitHub Pages, Netlify ou Vercel.
 
-## Configuração do Firebase
+## Configuração do Supabase
 
-O projeto utiliza Firebase Authentication e Cloud Firestore.
+Projeto: `https://nnhrpvwyawjzzgnwbxpy.supabase.co`. A URL e a chave publicável ficam em `SUPABASE_CONFIG`, no `index.html`. A chave publicável pode ficar no navegador; quem protege os dados são as regras (RLS) do banco.
 
-1. Crie ou selecione um projeto no [Firebase Console](https://console.firebase.google.com/).
-2. Ative o método de autenticação por e-mail e senha.
-3. Crie o banco de dados Cloud Firestore.
-4. Configure os dados do aplicativo web Firebase no bloco de configuração do `index.html`.
-5. Em **Authentication → Settings → Authorized domains**, adicione o domínio de publicação e os domínios usados nos testes.
+### Banco de dados
 
-### Regras recomendadas do Firestore
+A migração em `supabase/migrations/` cria a tabela `public.user_documents`, onde cada linha é um item do usuário (lançamento, orçamento, meta, investimento, compra no cartão, conta, fixo, categoria ou perfil), com os campos do item em `data` (jsonb). As políticas de RLS só deixam cada usuário ler, criar, alterar e apagar as próprias linhas; visitantes sem login não têm acesso. A função `patch_user_document` atualiza só os campos enviados.
 
-As regras devem garantir que cada usuário acesse somente os documentos associados ao próprio UID. O arquivo `firestore.rules` traz a versão recomendada, pronta para colar em **Firestore Database → Regras**. Ela cobre todas as subcoleções do usuário, inclusive `recurring` (lançamentos fixos). Se as suas regras listam coleção por coleção, inclua `recurring`, ou os lançamentos fixos não serão salvos.
+### Login com Google
 
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /users/{userId}/{document=**} {
-      allow read, write: if request.auth != null
-                         && request.auth.uid == userId;
-    }
-  }
-}
-```
+1. No [Google Cloud Console](https://console.cloud.google.com/apis/credentials), crie um **ID do cliente OAuth** do tipo **Aplicativo da Web**.
+2. Em **URIs de redirecionamento autorizados**, adicione `https://nnhrpvwyawjzzgnwbxpy.supabase.co/auth/v1/callback`.
+3. No Supabase, em **Authentication → Sign In / Providers → Google**, ative o provedor e cole o Client ID e o Client Secret.
+4. Em **Authentication → URL Configuration**, coloque o endereço do app publicado em **Site URL** e adicione em **Redirect URLs** todos os endereços onde o app abre (ex.: `https://seu-dominio/`, `http://localhost:8080/`).
 
-**Importante:** nunca publique credenciais privadas de servidor, chaves de service account ou tokens administrativos. A chave de configuração web do Firebase é utilizada no cliente, mas deve ter as restrições e APIs permitidas configuradas no Google Cloud. As regras do Firestore são a proteção efetiva dos dados.
+### E-mail e senha
+
+Com **Confirm email** ligado (padrão), o cadastro manda um link de confirmação antes do primeiro acesso. "Esqueci a senha" envia um link; ao abri-lo, o app pede a nova senha. As categorias padrão são criadas no primeiro acesso de cada conta.
+
+### Trazer dados do Firebase
+
+Quem usava a versão com Firebase pode levar os dados assim: na versão antiga, **Configurações → Fazer backup** (gera um JSON); na nova, entre com a conta e use **Restaurar backup** com esse arquivo.
 
 ## Publicação e atualização
 
 - Publique a pasta do projeto mantendo os caminhos relativos dos arquivos.
-- Configure os domínios autorizados no Firebase.
+- Cadastre o endereço publicado em Site URL e Redirect URLs no Supabase (Authentication → URL Configuration).
 - Após modificar recursos do aplicativo, atualize o identificador `VERSION` no início de `sw.js` para invalidar o cache antigo do PWA.
-- Teste login, cadastro, gravação no Firestore, exportações e instalação no dispositivo após cada publicação.
+- Teste login, cadastro, login com Google, gravação no Supabase, exportações e instalação no dispositivo após cada publicação.
 
 ## Segurança e privacidade
 
-Os dados financeiros são informações sensíveis. Utilize regras restritivas no Firestore, mantenha as dependências atualizadas e teste as permissões com contas diferentes. Não use dados financeiros reais em ambientes de demonstração ou testes compartilhados.
+Os dados financeiros são informações sensíveis. Utilize as regras de RLS do Supabase, mantenha as dependências atualizadas e teste as permissões com contas diferentes. Não use dados financeiros reais em ambientes de demonstração ou testes compartilhados.
 
 ## Autor
 
@@ -113,4 +109,4 @@ Desenvolvimento: **FELIPE ANDRADE DEV**
 
 ---
 
-Este repositório contém o código-fonte do FinControl Pro. A disponibilidade do serviço depende da configuração do Firebase e da plataforma de hospedagem utilizada.
+Este repositório contém o código-fonte do FinControl Pro. A disponibilidade do serviço depende da configuração do Supabase e da plataforma de hospedagem utilizada.
