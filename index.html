@@ -8,7 +8,7 @@
   <title>FinControl Pro</title>
 
   <link rel="preload" href="fonts/instrument-sans.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles-modern.css?v=7.1.0">
+  <link rel="stylesheet" href="styles-modern.css?v=7.3.0">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/svg+xml" href="icon.svg?v=3">
@@ -275,14 +275,13 @@
 
     <!-- ---- DASHBOARD ---- -->
     <div id="dashboard-page" class="content-page">
-      <section class="hero" aria-labelledby="hero-label">
-        <div class="month-nav home-month-nav" id="home-month-nav">
-          <button type="button" class="icon-btn" data-month="prev" aria-label="Mês anterior"><i class="fas fa-chevron-left"></i></button>
-          <span class="month-label" aria-live="polite"></span>
-          <button type="button" class="icon-btn" data-month="next" aria-label="Próximo mês"><i class="fas fa-chevron-right"></i></button>
-        </div>
+      <section class="hero hero-card" aria-labelledby="hero-label">
         <div class="hero-top">
-          <h2 class="hero-label" id="hero-label">Sobrou este mês</h2>
+          <div class="month-nav home-month-nav" id="home-month-nav">
+            <button type="button" class="icon-btn" data-month="prev" aria-label="Mês anterior"><i class="fas fa-chevron-left"></i></button>
+            <span class="month-label" aria-live="polite"></span>
+            <button type="button" class="icon-btn" data-month="next" aria-label="Próximo mês"><i class="fas fa-chevron-right"></i></button>
+          </div>
           <select id="filter-period" class="select-filter" aria-label="Período">
             <option value="month" selected>Este mês</option>
             <option value="week">Últimos 7 dias</option>
@@ -290,6 +289,7 @@
             <option value="all">Tudo</option>
           </select>
         </div>
+        <h2 class="hero-label" id="hero-label">Sobrou este mês</h2>
         <p class="hero-amount" id="total-balance">R$ 0,00</p>
         <p class="hero-free hidden" id="hero-free"></p>
         <div class="hero-bar" id="hero-bar" role="img" aria-label="Sem lançamentos no período">
@@ -372,89 +372,101 @@
 
     <!-- ---- TRANSACTIONS ---- -->
     <div id="transactions-page" class="content-page hidden">
-      <div class="page-header">
-        <div>
-          <h2 class="page-title">Lançamentos</h2>
-          <p class="page-subtitle">Tudo que entrou e saiu, com busca e filtros.</p>
+      <div class="tx-layout">
+        <div class="tx-main">
+          <section class="tx-hero" aria-labelledby="tx-title">
+            <div class="tx-hero-top">
+              <h2 class="tx-hero-title" id="tx-title">Lançamentos</h2>
+              <div class="tx-hero-actions">
+                <button type="button" class="round-btn" id="tx-toggle-tools" aria-label="Buscar e filtrar" aria-expanded="false" aria-controls="tx-tools"><i class="fas fa-magnifying-glass"></i></button>
+              </div>
+            </div>
+            <dl class="tx-totals">
+              <div><dd class="income" id="tx-income">R$ 0,00</dd><dt>Receitas</dt></div>
+              <div><dd class="expense" id="tx-expense">R$ 0,00</dd><dt>Despesas</dt></div>
+              <div><dd id="tx-balance">R$ 0,00</dd><dt>Balanço</dt></div>
+            </dl>
+            <div class="tx-months" id="tx-months">
+              <button type="button" class="round-btn" data-month="prev" aria-label="Mês anterior"><i class="fas fa-arrow-left"></i></button>
+              <button type="button" class="tx-month side" data-month="prev" tabindex="-1" aria-hidden="true"></button>
+              <span class="tx-month current" id="tx-month-label" aria-live="polite"></span>
+              <button type="button" class="tx-month side" data-month="next" tabindex="-1" aria-hidden="true"></button>
+              <button type="button" class="round-btn" data-month="next" aria-label="Próximo mês"><i class="fas fa-arrow-right"></i></button>
+            </div>
+          </section>
+
+          <div class="tx-tabs" role="tablist" id="tx-tabs" aria-label="Tipo de lançamento">
+            <button type="button" role="tab" data-tab="all" aria-selected="true">Geral</button>
+            <button type="button" role="tab" data-tab="income" aria-selected="false">Entradas</button>
+            <button type="button" role="tab" data-tab="expense" aria-selected="false">Saídas</button>
+            <button type="button" role="tab" data-tab="card" aria-selected="false">Cartões</button>
+            <button type="button" role="tab" data-tab="fixed" aria-selected="false">Fixos</button>
+          </div>
+
+          <div class="tx-tools hidden" id="tx-tools">
+            <div class="tx-search">
+              <i class="fas fa-magnifying-glass" aria-hidden="true"></i>
+              <input type="search" id="filter-search" placeholder="Buscar em todos os meses…" autocomplete="off" aria-label="Buscar lançamentos">
+            </div>
+            <select id="filter-category" aria-label="Categoria"><option value="">Todas as categorias</option></select>
+            <button type="button" class="btn btn-ghost btn-sm" id="filter-clear">Limpar</button>
+          </div>
+
+          <div class="card tx-list-card">
+            <p class="tx-scope hidden" id="tx-scope"></p>
+            <div id="transactions-list"></div>
+          </div>
         </div>
-      </div>
 
-      <div class="card">
-        <h3 class="card-title">Novo lançamento</h3>
-        <form id="transaction-form" class="form-grid">
-          <div class="form-group">
-            <label for="transaction-type">Tipo *</label>
-            <select id="transaction-type" required>
-              <option value="">Selecione o tipo</option>
-              <option value="income">💰 Receita</option>
-              <option value="expense">💸 Despesa</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="transaction-amount">Valor *</label>
-            <input type="number" id="transaction-amount" step="0.01" min="0" placeholder="0,00" required>
-          </div>
-          <div class="form-group">
-            <label for="transaction-category">Categoria *</label>
-            <select id="transaction-category" required>
-              <option value="">Selecione uma categoria</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="transaction-date">Data *</label>
-            <input type="date" id="transaction-date" required>
-          </div>
-          <div class="form-group form-full">
-            <label for="transaction-description">Descrição</label>
-            <textarea id="transaction-description" rows="2" placeholder="Descrição opcional…"></textarea>
-          </div>
-          <div class="form-group form-full recurring-option">
-            <label class="checkbox-label" for="transaction-recurring">
-              <input type="checkbox" id="transaction-recurring">
-              <span>Repetir todo mês neste mesmo dia (salário, aluguel, assinaturas)</span>
-            </label>
-          </div>
-          <button type="submit" class="btn btn-primary form-full">
-            <i class="fas fa-plus"></i> Adicionar lançamento
-          </button>
-        </form>
-      </div>
-
-      <div class="card hidden" id="recurring-card">
-        <h3 class="card-title">Lançamentos fixos</h3>
-        <p class="card-note">Criados automaticamente todo mês. Para mudar só um mês, edite o lançamento no histórico.</p>
-        <div id="recurring-list"></div>
-      </div>
-
-      <div class="card">
-        <h3 class="card-title">Histórico</h3>
-        <div class="list-filters" id="transaction-filters">
-          <div class="form-group filter-search">
-            <label for="filter-search">Buscar</label>
-            <input type="search" id="filter-search" placeholder="Descrição ou categoria…" autocomplete="off">
-          </div>
-          <div class="form-group">
-            <label for="filter-type">Tipo</label>
-            <select id="filter-type">
-              <option value="">Todos</option>
-              <option value="income">Receitas</option>
-              <option value="expense">Despesas</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="filter-category">Categoria</label>
-            <select id="filter-category">
-              <option value="">Todas</option>
-            </select>
-          </div>
-          <div class="form-group">
-            <label for="filter-month">Mês</label>
-            <input type="month" id="filter-month">
-          </div>
-          <button type="button" class="btn btn-ghost" id="filter-clear"><i class="fas fa-eraser"></i> Limpar</button>
+        <aside class="tx-side">
+        <div class="card">
+          <h3 class="card-title">Novo lançamento</h3>
+          <form id="transaction-form" class="form-grid">
+            <div class="form-group">
+              <label for="transaction-type">Tipo *</label>
+              <select id="transaction-type" required>
+                <option value="">Selecione o tipo</option>
+                <option value="income">💰 Receita</option>
+                <option value="expense">💸 Despesa</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="transaction-amount">Valor *</label>
+              <input type="number" id="transaction-amount" step="0.01" min="0" placeholder="0,00" required>
+            </div>
+            <div class="form-group">
+              <label for="transaction-category">Categoria *</label>
+              <select id="transaction-category" required>
+                <option value="">Selecione uma categoria</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="transaction-date">Data *</label>
+              <input type="date" id="transaction-date" required>
+            </div>
+            <div class="form-group form-full">
+              <label for="transaction-description">Descrição</label>
+              <textarea id="transaction-description" rows="2" placeholder="Descrição opcional…"></textarea>
+            </div>
+            <div class="form-group form-full recurring-option">
+              <label class="checkbox-label" for="transaction-recurring">
+                <input type="checkbox" id="transaction-recurring">
+                <span>Repetir todo mês neste mesmo dia (salário, aluguel, assinaturas)</span>
+              </label>
+            </div>
+            <button type="submit" class="btn btn-primary form-full">
+              <i class="fas fa-plus"></i> Adicionar lançamento
+            </button>
+          </form>
         </div>
-        <div class="list-summary" id="transactions-summary"></div>
-        <div id="transactions-list"></div>
+
+        <div class="card hidden" id="recurring-card">
+          <h3 class="card-title">Lançamentos fixos</h3>
+          <p class="card-note">Criados automaticamente todo mês. Para mudar só um mês, edite o lançamento no histórico.</p>
+          <div id="recurring-list"></div>
+        </div>
+
+        </aside>
       </div>
     </div>
     <!-- /TRANSACTIONS -->
@@ -680,6 +692,23 @@
         </div>
       </div>
 
+      <section class="cc-overview" aria-labelledby="cc-overview-title">
+        <div class="cc-overview-head">
+          <h3 class="card-title" id="cc-overview-title">Faturas</h3>
+          <div class="month-nav cc-month-nav" id="cc-month-nav">
+            <button type="button" class="icon-btn" data-month="prev" aria-label="Mês anterior"><i class="fas fa-chevron-left"></i></button>
+            <span class="month-label" aria-live="polite"></span>
+            <button type="button" class="icon-btn" data-month="next" aria-label="Próximo mês"><i class="fas fa-chevron-right"></i></button>
+          </div>
+        </div>
+        <div class="cc-cards" id="cc-cards"></div>
+      </section>
+
+      <div class="card">
+        <h3 class="card-title">Compras no cartão</h3>
+        <div id="credit-cards-list"></div>
+      </div>
+
       <div class="card">
         <h3 class="card-title">Nova compra</h3>
           <p class="card-note">Cada parcela entra sozinha nos gastos do mês em que vence. Não precisa lançar de novo em Lançamentos.</p>
@@ -734,10 +763,6 @@
         </form>
       </div>
 
-      <div class="card">
-        <h3 class="card-title">Compras no cartão</h3>
-        <div id="credit-cards-list"></div>
-      </div>
     </div>
     <!-- /CREDIT CARDS -->
 
@@ -943,12 +968,13 @@
     key: 'sb_publishable_yKQLUlTSggZqfVM9d2JPLQ_sMo7U80B'
   };
 </script>
-<script src="supabase-store.js?v=7.1.0"></script>
+<script src="supabase-store.js?v=7.3.0"></script>
 
-<script src="app.js?v=7.1.0"></script>
-<script src="app-charts.js?v=7.1.0"></script>
-<script src="app-notifications.js?v=7.1.0"></script>
-<script src="app-export.js?v=7.1.0"></script>
+<script src="brand-icons.js?v=7.3.0"></script>
+<script src="app.js?v=7.3.0"></script>
+<script src="app-charts.js?v=7.3.0"></script>
+<script src="app-notifications.js?v=7.3.0"></script>
+<script src="app-export.js?v=7.3.0"></script>
 
 <script>
   // ---- PWA: cache para abrir offline ----

@@ -33,6 +33,9 @@ const DEFAULT_CATEGORIES = [
 
 let currentFilter = 'month';
 let transactionsLimit = 30;
+let txMonthOffset = 0;      // mês mostrado em Lançamentos (0 = atual)
+let txTab = 'all';
+let ccMonthOffset = 0;      // mês das faturas em Cartões          // aba: all, income, expense, card, fixed
 let budgetMonthOffset = 0; // 0 = mês atual, -1 = mês passado...
 let homeMonthOffset = 0;   // mês mostrado no Início (0 = atual, 1 = próximo...)
 const HOME_MONTHS_AHEAD = 12;
@@ -235,6 +238,12 @@ function setupEventListeners() {
         if (!btn) return;
         const ref = homeMonthRef();
         markBillAsPaid(btn.dataset.payBill, ref.getMonth(), ref.getFullYear());
+    });
+    document.getElementById('cc-month-nav')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-month]');
+        if (!btn || btn.disabled) return;
+        ccMonthOffset = Math.min(HOME_MONTHS_AHEAD, ccMonthOffset + (btn.dataset.month === 'next' ? 1 : -1));
+        updateCardInvoices();
     });
     document.getElementById('clear-data-btn')?.addEventListener('click', handleClearData);
 
@@ -743,72 +752,128 @@ async function handleAddTransaction(e) {
 function updateTransactionsList() {
     const container = document.getElementById('transactions-list');
     if (!container) return;
-    
+
     updateFilterCategoryOptions();
-    const ledger = getLedger();
-    const transactions = applyTransactionFilters(ledger);
-    const filtersActive = ['filter-search', 'filter-type', 'filter-category', 'filter-month']
-        .some(id => document.getElementById(id)?.value);
+    const now = new Date();
+    const ref = new Date(now.getFullYear(), now.getMonth() + txMonthOffset, 1);
+    const range = getPeriodRangeForMonth(ref.getFullYear(), ref.getMonth());
+    const ledger = getLedger(txMonthOffset > 0 ? range.end : undefined);
+    const monthList = ledger.filter(t => inPeriod(t.date, range));
+
+    // Cabeçalho: totais do mês e carrossel de meses.
+    const income = monthList.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
+    const expense = monthList.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
+    const balance = round2(income - expense);
+    document.getElementById('tx-income').textContent = formatCurrency(income);
+    document.getElementById('tx-expense').textContent = formatCurrency(expense);
+    const balanceEl = document.getElementById('tx-balance');
+    balanceEl.textContent = `${balance < 0 ? '−' : ''}${formatCurrency(Math.abs(balance))}`;
+    balanceEl.classList.toggle('is-negative', balance < 0);
+    const monthName = (offset, short = false) => {
+        const d = new Date(now.getFullYear(), now.getMonth() + txMonthOffset + offset, 1);
+        const name = d.toLocaleDateString('pt-BR', { month: short ? 'short' : 'long' }).replace('.', '');
+        return d.getFullYear() === now.getFullYear() ? name : `${name} ${String(d.getFullYear()).slice(2)}`;
+    };
+    document.getElementById('tx-month-label').textContent = monthName(0);
+    document.querySelector('#tx-months .tx-month[data-month="prev"]').textContent = monthName(-1, true);
+    document.querySelector('#tx-months .tx-month[data-month="next"]').textContent = monthName(1, true);
+    document.querySelectorAll('#tx-months [data-month="next"]').forEach(b => { b.disabled = txMonthOffset >= HOME_MONTHS_AHEAD; });
+
+    // Busca procura em todos os meses; sem busca, mostra só o mês escolhido.
+    const searching = !!document.getElementById('filter-search')?.value.trim();
+    const scope = document.getElementById('tx-scope');
+    const base = searching ? ledger : monthList;
+    const filtered = applyTransactionFilters(base);
+    if (scope) {
+        scope.classList.toggle('hidden', !searching);
+        scope.textContent = searching ? `${filtered.length} resultado(s) em todos os meses` : '';
+    }
+    const filtersActive = searching || !!document.getElementById('filter-category')?.value;
     document.getElementById('filter-clear')?.classList.toggle('hidden', !filtersActive);
-    const summary = document.getElementById('transactions-summary');
+
+    // Abas com a contagem do mês.
+    const tabCount = (tab) => applyTransactionFilters(base, tab).length;
+    document.querySelectorAll('#tx-tabs [data-tab]').forEach(btn => {
+        const tab = btn.dataset.tab;
+        btn.setAttribute('aria-selected', String(tab === txTab));
+        const label = { all: 'Geral', income: 'Entradas', expense: 'Saídas', card: 'Cartões', fixed: 'Fixos' }[tab];
+        const n = tabCount(tab);
+        btn.innerHTML = `${label}${n ? ` <span class="tx-tab-count">${n}</span>` : ''}`;
+    });
 
     if (ledger.length === 0) {
-        if (summary) summary.textContent = '';
         container.innerHTML = `
             <div class="empty-state">
-                <i class="fas fa-file-invoice"></i>
-                <p>Nenhuma transação registrada</p>
-            </div>
-        `;
+                <i class="fas fa-receipt"></i>
+                <p>Nenhum lançamento ainda</p>
+                <button class="btn btn-primary btn-sm" type="button" data-goto="transactions">Fazer o primeiro lançamento</button>
+            </div>`;
+        return;
+    }
+    if (filtered.length === 0) {
+        container.innerHTML = `
+            <div class="empty-state">
+                <i class="fas fa-${searching || filtersActive ? 'filter' : 'calendar'}"></i>
+                <p>${searching || filtersActive ? 'Nada encontrado com esses filtros.' : `Nenhum lançamento ${txTab === 'all' ? '' : 'desse tipo '}em ${monthName(0)}.`}</p>
+            </div>`;
         return;
     }
 
-    if (summary) {
-        const income = transactions.filter(t => t.type === 'income').reduce((sum, t) => sum + t.amount, 0);
-        const expense = transactions.filter(t => t.type === 'expense').reduce((sum, t) => sum + t.amount, 0);
-        summary.innerHTML = `
-            <span>${transactions.length} lançamento(s)</span>
-            <span class="income">Entrou ${formatCurrency(income)}</span>
-            <span class="expense">Saiu ${formatCurrency(expense)}</span>
-            <span>Resultado ${formatCurrency(income - expense)}</span>`;
-    }
-
-    if (transactions.length === 0) {
-        container.innerHTML = `
-            <div class="empty-state">
-                <i class="fas fa-filter"></i>
-                <p>Nenhum lançamento encontrado com esses filtros</p>
-            </div>
-        `;
-        return;
-    }
-
-    // Mostra 30 por vez; "Mostrar mais" carrega o resto aos poucos.
-    const ordered = sortByDate(transactions).reverse();
+    // Agrupado por dia, do mais recente para o mais antigo. Mostra 30 por vez.
+    const ordered = sortByDate(filtered).reverse();
     const visible = ordered.slice(0, transactionsLimit);
+    const groups = [];
+    visible.forEach(t => {
+        const last = groups[groups.length - 1];
+        if (last && last.date === t.date) last.items.push(t);
+        else groups.push({ date: t.date, items: [t] });
+    });
 
-    container.innerHTML = visible.map(t => `
-        <div class="transaction-item">
-            <div class="transaction-info">
-                <div class="transaction-icon ${t.type}">
-                    <i class="fas fa-arrow-${t.type === 'income' ? 'up' : 'down'}"></i>
+    const dayTitle = (iso) => {
+        const d = parseLocalDate(iso);
+        const weekday = d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+        const rest = d.toLocaleDateString('pt-BR', { day: '2-digit', month: 'long', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+        return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}., ${rest}`;
+    };
+
+    const kindOf = (t) => {
+        if (t.virtual === 'card') return { label: t.instCount > 1 ? `Parcelado ${t.instNumber}/${t.instCount}` : 'À vista', badge: 'credit-card' };
+        if (t.seriesId) return { label: 'Fixo', badge: 'rotate' };
+        if (t.billId) return { label: 'Conta paga', badge: 'file-invoice' };
+        return { label: 'Único', badge: '' };
+    };
+
+    const row = (t) => {
+        const kind = kindOf(t);
+        const badge = kind.badge ? `<span class="cat-badge kind"><i class="fas fa-${kind.badge}"></i></span>` : '';
+        const title = t.virtual === 'card' ? t.title : (t.description || t.category);
+        const sub = [t.category, t.cardName].filter(Boolean).map(escapeHTML).join(' · ');
+        const actions = t.virtual === 'card'
+            ? `<div class="item-actions"><button type="button" class="tag-btn" data-goto="credit-cards"><i class="fas fa-credit-card" aria-hidden="true"></i> Ver compra</button></div>`
+            : itemActions('transactions', t.id);
+        return `
+            <li class="tx-row" tabindex="0">
+                ${catIcon([t.category, title], { type: t.type, badge, brandText: [title, t.description] })}
+                <div class="tx-text">
+                    <span class="tx-title">${escapeHTML(title)}</span>
+                    <span class="tx-sub">${sub}</span>
                 </div>
-                <div class="transaction-details">
-                    <h4>${escapeHTML(t.description || t.category)}</h4>
-                    <p>${escapeHTML(t.category)}${t.seriesId ? ' <span class="tag">Fixo</span>' : ''}</p>
-                    <small>${formatDate(t.date)}</small>
+                <div class="tx-end">
+                    <span class="tx-amount ${t.type}">${t.type === 'income' ? '+' : '−'}${formatCurrency(t.amount)}</span>
+                    <span class="tx-kind">${kind.label}</span>
                 </div>
-            </div>
-            <div class="item-end">
-                <div class="transaction-amount ${t.type}">
-                    ${t.type === 'income' ? '+' : '-'} ${formatCurrency(t.amount)}
-                </div>
-                ${t.virtual === 'card'
-                    ? `<button type="button" class="tag-btn" data-goto="credit-cards" title="Parcela de compra no cartão ${escapeHTML(t.cardName)}"><i class="fas fa-credit-card" aria-hidden="true"></i> Cartão</button>`
-                    : itemActions('transactions', t.id)}
-            </div>
-        </div>
-    `).join('');
+                <div class="tx-actions">${actions}</div>
+            </li>`;
+    };
+
+    container.innerHTML = groups.map(g => {
+        const total = round2(g.items.reduce((sum, t) => sum + (t.type === 'income' ? t.amount : -t.amount), 0));
+        return `
+        <section class="tx-day">
+            <h4 class="tx-day-title"><span>${dayTitle(g.date)}</span><span class="tx-day-total ${total < 0 ? 'expense' : 'income'}">${total < 0 ? '−' : '+'}${formatCurrency(Math.abs(total))}</span></h4>
+            <ul class="tx-list">${g.items.map(row).join('')}</ul>
+        </section>`;
+    }).join('');
 
     if (ordered.length > visible.length) {
         container.insertAdjacentHTML('beforeend', `
@@ -824,23 +889,25 @@ function updateTransactionsList() {
     }
 }
 
-// ---------- Filtros do histórico ----------
-// Remove acentos e caixa para a busca ("alimentacao" encontra "Alimentação").
 function normalizeText(value) {
     return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
-function applyTransactionFilters(list) {
+function applyTransactionFilters(list, tab = txTab) {
     const search = normalizeText(document.getElementById('filter-search')?.value.trim());
-    const type = document.getElementById('filter-type')?.value || '';
     const category = document.getElementById('filter-category')?.value || '';
-    const month = document.getElementById('filter-month')?.value || ''; // "AAAA-MM"
+    const byTab = {
+        all: () => true,
+        income: t => t.type === 'income',
+        expense: t => t.type === 'expense',
+        card: t => t.virtual === 'card',
+        fixed: t => !!t.seriesId
+    }[tab] || (() => true);
 
     return list.filter(t =>
-        (!type || t.type === type) &&
+        byTab(t) &&
         (!category || t.category === category) &&
-        (!month || String(t.date).startsWith(month)) &&
-        (!search || normalizeText(`${t.description} ${t.category}`).includes(search))
+        (!search || normalizeText(`${t.description} ${t.category} ${t.cardName || ''}`).includes(search))
     );
 }
 
@@ -851,7 +918,7 @@ function updateFilterCategoryOptions() {
     const names = [...new Set([...DB.categories.map(c => c.name), ...getLedger().map(t => t.category)])]
         .filter(Boolean)
         .sort((a, b) => a.localeCompare(b, 'pt-BR'));
-    select.innerHTML = '<option value="">Todas</option>';
+    select.innerHTML = '<option value="">Todas as categorias</option>';
     names.forEach(name => {
         const option = document.createElement('option');
         option.value = name;
@@ -862,20 +929,84 @@ function updateFilterCategoryOptions() {
 }
 
 function setupTransactionFilters() {
-    ['filter-search', 'filter-type', 'filter-category', 'filter-month'].forEach(id => {
-        const el = document.getElementById(id);
-        el?.addEventListener(el.tagName === 'INPUT' && el.type === 'search' ? 'input' : 'change', () => {
-            transactionsLimit = 30;
-            updateTransactionsList();
-        });
-    });
+    const refresh = () => { transactionsLimit = 30; updateTransactionsList(); };
+    document.getElementById('filter-search')?.addEventListener('input', refresh);
+    document.getElementById('filter-category')?.addEventListener('change', refresh);
     document.getElementById('filter-clear')?.addEventListener('click', () => {
-        ['filter-search', 'filter-type', 'filter-category', 'filter-month'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.value = '';
-        });
-        updateTransactionsList();
+        document.getElementById('filter-search').value = '';
+        document.getElementById('filter-category').value = '';
+        refresh();
     });
+    document.getElementById('tx-tabs')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-tab]');
+        if (!btn) return;
+        txTab = btn.dataset.tab;
+        refresh();
+    });
+    document.getElementById('tx-months')?.addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-month]');
+        if (!btn || btn.disabled) return;
+        txMonthOffset = Math.min(HOME_MONTHS_AHEAD, txMonthOffset + (btn.dataset.month === 'next' ? 1 : -1));
+        refresh();
+    });
+    const toggle = document.getElementById('tx-toggle-tools');
+    toggle?.addEventListener('click', () => {
+        const tools = document.getElementById('tx-tools');
+        const open = tools.classList.toggle('hidden') === false;
+        toggle.setAttribute('aria-expanded', String(open));
+        toggle.classList.toggle('is-active', open);
+        if (open) document.getElementById('filter-search')?.focus();
+    });
+    // No celular, tocar no lançamento mostra editar/excluir.
+    document.getElementById('transactions-list')?.addEventListener('click', (e) => {
+        if (e.target.closest('button, a')) return;
+        const row = e.target.closest('.tx-row');
+        if (!row) return;
+        const wasOpen = row.classList.contains('is-open');
+        document.querySelectorAll('.tx-row.is-open').forEach(r => r.classList.remove('is-open'));
+        if (!wasOpen) row.classList.add('is-open');
+    });
+}
+
+
+// ========== ÍCONES DE CATEGORIA ==========
+// Ícone e cor de cada categoria (e de contas comuns pelo nome), usados nas listas.
+const CATEGORY_LOOK = {
+    'salário': ['wallet', 1], 'freelance': ['laptop-code', 2], 'investimentos': ['chart-line', 3],
+    'alimentação': ['utensils', 4], 'mercado': ['cart-shopping', 4], 'transporte': ['car-side', 5],
+    'moradia': ['house', 6], 'saúde': ['heart-pulse', 7], 'educação': ['graduation-cap', 8],
+    'lazer': ['champagne-glasses', 9], 'compras': ['bag-shopping', 10], 'contas': ['bolt', 11],
+    'aluguel': ['house', 6], 'condomínio': ['building', 6], 'luz': ['lightbulb', 11], 'energia': ['lightbulb', 11],
+    'água': ['droplet', 3], 'internet': ['wifi', 2], 'telefone': ['mobile-screen', 2], 'celular': ['mobile-screen', 2],
+    'gás': ['fire-flame-simple', 9], 'plano de saúde': ['heart-pulse', 7], 'academia': ['dumbbell', 7],
+    'escola': ['graduation-cap', 8], 'faculdade': ['graduation-cap', 8], 'tv/streaming': ['tv', 9], 'streaming': ['tv', 9],
+    'cartão': ['credit-card', 10], 'seguro': ['shield-halved', 5], 'pets': ['paw', 9], 'viagem': ['plane', 2]
+};
+
+function categoryLook(...names) {
+    for (const name of names) {
+        const key = String(name || '').trim().toLowerCase();
+        if (!key) continue;
+        if (CATEGORY_LOOK[key]) return CATEGORY_LOOK[key];
+        const partial = Object.keys(CATEGORY_LOOK).find(k => key.startsWith(k) || key.includes(k));
+        if (partial) return CATEGORY_LOOK[partial];
+    }
+    // Categoria criada pelo usuário: cor fixa a partir do nome.
+    const seed = String(names.find(Boolean) || '?');
+    const hash = [...seed].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+    return ['tag', (hash % 11) + 1];
+}
+
+// <span> com o ícone redondo da categoria. type 'income' usa o verde de entrada.
+// Se o texto citar uma marca conhecida (Netflix, Uber, Nubank…), mostra a logo dela.
+function catIcon(names, { type, size = '', badge = '', brandText } = {}) {
+    if (typeof findBrand === 'function') {
+        const brand = findBrand(brandText !== undefined ? brandText : [].concat(names).slice(1));
+        if (brand) return brandTile(brand, { size, badge });
+    }
+    const [icon, tone] = categoryLook(...[].concat(names));
+    const toneClass = type === 'income' && tone > 3 ? 'tone-income' : `tone-${tone}`;
+    return `<span class="cat-icon ${toneClass} ${size}" aria-hidden="true"><i class="fas fa-${icon}"></i>${badge}</span>`;
 }
 
 // ========== DASHBOARD ==========
@@ -1060,8 +1191,9 @@ function updateHomeMonthNav() {
     const monthMode = currentFilter === 'month';
     nav.classList.toggle('hidden', !monthMode);
     if (!monthMode) return;
+    const ref = homeMonthRef();
     nav.querySelector('.month-label').textContent =
-        homeMonthRef().toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
+        `${ref.toLocaleDateString('pt-BR', { month: 'long' })} ${ref.getFullYear()}`;
     nav.querySelector('[data-month="next"]').disabled = homeMonthOffset >= HOME_MONTHS_AHEAD;
     const select = document.getElementById('filter-period');
     const option = select?.querySelector('option[value="month"]');
@@ -1131,7 +1263,7 @@ function getMonthItems() {
         const payment = (bill.payments || []).find(p => p.month === month && p.year === year);
         if (payment) {
             items.push({
-                kind: 'bill', id: bill.id, title: bill.type, sub: billCategory(bill), done: true,
+                kind: 'bill', id: bill.id, title: bill.type, notes: bill.notes, sub: billCategory(bill), done: true,
                 amount: Number(payment.amount) || bill.amount,
                 date: payment.paidAt ? new Date(payment.paidAt) : due, dateLabel: 'Pago'
             });
@@ -1143,7 +1275,7 @@ function getMonthItems() {
         if (isCurrent && days < 0) status = 'overdue';
         else if (isCurrent && days <= 3) status = 'soon';
         items.push({
-            kind: 'bill', id: bill.id, title: bill.type, sub: billCategory(bill), done: false,
+            kind: 'bill', id: bill.id, title: bill.type, notes: bill.notes, sub: billCategory(bill), done: false,
             amount: bill.amount, date: due, status, days, canPay: isCurrent
         });
     });
@@ -1244,7 +1376,7 @@ function updatePendingAndBills() {
 
     const row = (i) => `
         <li class="due-row ${i.done ? 'is-done' : ''}">
-            <span class="due-check" aria-hidden="true"><i class="fas fa-${i.done ? 'check' : 'clock'}"></i></span>
+            ${catIcon([i.title, i.sub], { brandText: [i.title, i.notes], badge: `<span class="cat-badge ${i.done ? 'is-done' : i.status === 'overdue' ? 'is-late' : ''}"><i class="fas fa-${i.done ? 'check' : 'clock'}"></i></span>` })}
             <div class="due-text">
                 <span class="due-title">${escapeHTML(i.title)}</span>
                 <span class="due-sub">${escapeHTML(i.sub)}</span>
@@ -1253,7 +1385,7 @@ function updatePendingAndBills() {
                 <span class="due-date">${i.done ? `${i.dateLabel} ${shortDay(i.date)}` : `Vence ${shortDay(i.date)}`}</span>
                 <span class="due-amount">${formatCurrency(i.amount)}</span>
                 ${!i.done ? statusText(i) : ''}
-                ${i.canPay ? `<button type="button" class="btn-mark-paid" data-pay-bill="${escapeHTML(i.id)}"><i class="fas fa-check"></i> Pagar</button>` : ''}
+                ${i.canPay ? `<button type="button" class="btn-mark-paid" data-pay-bill="${escapeHTML(i.id)}" aria-label="Pagar ${escapeHTML(i.title)}" title="Marcar como pago"><i class="fas fa-check"></i> Pagar</button>` : ''}
             </div>
         </li>`;
 
@@ -1284,7 +1416,7 @@ function updateRecentTransactions() {
 
     container.innerHTML = `<ul class="mini-list">${transactions.map(t => `
         <li class="mini-row">
-            <span class="mini-dot ${t.type}" aria-hidden="true"></span>
+            ${catIcon([t.category, t.description], { type: t.type, size: 'sm', brandText: [t.title || t.description] })}
             <div class="mini-text">
                 <span class="mini-title">${escapeHTML(t.description || t.category)}</span>
                 <span class="mini-sub">${escapeHTML(t.category)}</span>
@@ -1700,7 +1832,70 @@ async function handleAddCreditCard(e) {
     }
 }
 
+// Um cartão escuro por cartão de crédito: fatura do mês, o que ainda vai cair e as categorias que mais pesam.
+function updateCardInvoices() {
+    const box = document.getElementById('cc-cards');
+    if (!box) return;
+    const now = new Date();
+    const ref = new Date(now.getFullYear(), now.getMonth() + ccMonthOffset, 1);
+    const key = ref.getFullYear() * 12 + ref.getMonth();
+    const keyOf = (iso) => { const d = parseLocalDate(iso); return d.getFullYear() * 12 + d.getMonth(); };
+
+    const nav = document.getElementById('cc-month-nav');
+    if (nav) {
+        nav.querySelector('.month-label').textContent = `${ref.toLocaleDateString('pt-BR', { month: 'long' })} ${ref.getFullYear()}`;
+        nav.querySelector('[data-month="next"]').disabled = ccMonthOffset >= HOME_MONTHS_AHEAD;
+    }
+    document.querySelector('.cc-overview')?.classList.toggle('hidden', DB.creditCards.length === 0);
+    if (!DB.creditCards.length) { box.innerHTML = ''; return; }
+
+    const groups = {};
+    DB.creditCards.forEach(card => {
+        const name = (card.cardName || 'Cartão').trim();
+        const g = groups[name.toLowerCase()] ||= { name, invoice: 0, open: 0, purchases: 0, categories: {}, items: [] };
+        getInstallments(card).forEach(inst => {
+            const k = keyOf(inst.date);
+            if (k === key) {
+                g.invoice += inst.amount;
+                g.purchases += 1;
+                const cat = card.category || 'Compras';
+                g.categories[cat] = (g.categories[cat] || 0) + inst.amount;
+                g.items.push({ title: card.description, inst });
+            } else if (k > key) g.open += inst.amount;
+        });
+    });
+
+
+    box.innerHTML = Object.values(groups).sort((a, b) => b.invoice - a.invoice).map(g => {
+        const brand = typeof findBrand === 'function' ? findBrand([g.name]) : null;
+        const logo = brand ? brandTile(brand, { size: 'sm' }) : `<span class="cat-icon sm cc-generic" aria-hidden="true"><i class="fas fa-credit-card"></i></span>`;
+        const tint = brand ? brand.c : '#14897A';
+        const cats = Object.entries(g.categories).sort((a, b) => b[1] - a[1]).slice(0, 3);
+        const status = g.invoice > 0 ? (ccMonthOffset < 0 ? 'Fechada' : ccMonthOffset === 0 ? 'Aberta' : 'Prevista') : 'Sem fatura';
+        return `
+        <article class="cc-card" style="--tint:${tint}">
+            <div class="cc-card-top">
+                ${logo}
+                <h4 class="cc-card-name">${escapeHTML(g.name)}</h4>
+                <span class="cc-status ${g.invoice > 0 ? '' : 'is-empty'}">${status}</span>
+            </div>
+            <dl class="cc-figures">
+                <div><dt>Fatura</dt><dd>${formatCurrency(g.invoice)}</dd></div>
+                <div><dt>Parcelas</dt><dd>${g.purchases}</dd></div>
+                <div><dt>Ainda vai cair</dt><dd class="is-open">${formatCurrency(g.open)}</dd></div>
+            </dl>
+            ${cats.length ? `
+            <div class="cc-cats">
+                <span class="cc-cats-title">Top categorias</span>
+                ${cats.map(([name, value]) => `
+                    <div class="cc-cat">${catIcon([name], { size: 'xs', brandText: [] })}<span class="cc-cat-name">${escapeHTML(name)}</span><span class="cc-cat-value">${formatCurrency(value)}</span></div>`).join('')}
+            </div>` : ''}
+        </article>`;
+    }).join('');
+}
+
 function updateCreditCardsList() {
+    updateCardInvoices();
     const container = document.getElementById('credit-cards-list');
     if (!container) return;
 
@@ -1735,9 +1930,7 @@ function updateCreditCardsList() {
     container.innerHTML = rows.map(({ card, installments, paid, remaining, done, status }) => `
         <div class="transaction-item ${done ? 'is-done' : ''}">
             <div class="transaction-info">
-                <div class="transaction-icon expense">
-                    <i class="fas fa-credit-card"></i>
-                </div>
+                ${catIcon([card.category || 'Compras', card.description], { brandText: [card.description] })}
                 <div class="transaction-details">
                     <h4>${escapeHTML(card.description)}</h4>
                     <p>${escapeHTML(card.cardName)}, ${escapeHTML(card.category || 'Compras')}</p>
@@ -1984,9 +2177,7 @@ function updateBillsList() {
         return `
             <div class="bill-item">
                 <div class="transaction-info">
-                    <div class="transaction-icon expense">
-                        <i class="fas fa-file-invoice-dollar"></i>
-                    </div>
+                    ${catIcon([bill.type, bill.notes, billCategory(bill)], { brandText: [bill.type, bill.notes] })}
                     <div class="transaction-details">
                         <h4>${escapeHTML(bill.type)}</h4>
                         ${bill.notes ? `<p>${escapeHTML(bill.notes)}</p>` : ''}
@@ -2368,6 +2559,9 @@ function getLedger(until) {
                 category: card.category || 'Compras',
                 date: inst.date,
                 description: `${card.description} (${inst.number}/${inst.count})`,
+                title: card.description,
+                instNumber: inst.number,
+                instCount: inst.count,
                 cardName: card.cardName
             });
         });
@@ -2525,7 +2719,7 @@ function updateRecurringList() {
     const sorted = DB.recurring.slice().sort((a, b) => (a.type === b.type ? a.day - b.day : a.type === 'income' ? -1 : 1));
     container.innerHTML = `<ul class="mini-list">${sorted.map(s => `
         <li class="mini-row">
-            <span class="mini-dot ${s.type}" aria-hidden="true"></span>
+            ${catIcon([s.category, s.description], { type: s.type, size: 'sm', brandText: [s.description] })}
             <div class="mini-text">
                 <span class="mini-title">${escapeHTML(s.description || s.category)}</span>
                 <span class="mini-sub">${escapeHTML(s.category)}, todo dia ${s.day}</span>

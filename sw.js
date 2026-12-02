@@ -2,8 +2,8 @@
 // FINCONTROL PRO - SERVICE WORKER
 // Atualize VERSION a cada publicação para renovar o cache.
 // =============================================
-const VERSION = 'fincontrol-v7.1.0';
-const ASSET_V = '?v=7.1.0'; // igual ao ?v= dos arquivos no index.html
+const VERSION = 'fincontrol-v7.3.0';
+const ASSET_V = '?v=7.3.0'; // igual ao ?v= dos arquivos no index.html
 const SHELL_CACHE = `${VERSION}-shell`;
 const CDN_CACHE = `${VERSION}-cdn`;
 
@@ -13,6 +13,7 @@ const SHELL_FILES = [
   './index.html',
   './styles-modern.css' + ASSET_V,
   './supabase-store.js' + ASSET_V,
+  './brand-icons.js' + ASSET_V,
   './app.js' + ASSET_V,
   './app-charts.js' + ASSET_V,
   './app-notifications.js' + ASSET_V,
