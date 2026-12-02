@@ -250,6 +250,11 @@
     <!-- ---- DASHBOARD ---- -->
     <div id="dashboard-page" class="content-page">
       <section class="hero" aria-labelledby="hero-label">
+        <div class="month-nav home-month-nav" id="home-month-nav">
+          <button type="button" class="icon-btn" data-month="prev" aria-label="Mês anterior"><i class="fas fa-chevron-left"></i></button>
+          <span class="month-label" aria-live="polite"></span>
+          <button type="button" class="icon-btn" data-month="next" aria-label="Próximo mês"><i class="fas fa-chevron-right"></i></button>
+        </div>
         <div class="hero-top">
           <h2 class="hero-label" id="hero-label">Sobrou este mês</h2>
           <select id="filter-period" class="select-filter" aria-label="Período">
@@ -271,9 +276,32 @@
           <div><dt>Saiu</dt><dd class="expense" id="total-expense">R$ 0,00</dd></div>
           <div id="saved-figure" class="hidden"><dt>Guardado em metas</dt><dd class="saved" id="total-saved">R$ 0,00</dd></div>
         </dl>
+        <div class="hero-chips" id="hero-chips"></div>
       </section>
 
       <div id="alerts-container" class="dynamic-alerts"></div>
+
+      <!-- Pendências do mês: o que ainda vai sair e entrar -->
+      <section class="pending-strip hidden" id="pending-strip" aria-labelledby="pending-title">
+        <h3 class="pending-title" id="pending-title">Pendências</h3>
+        <div class="pending-cells">
+          <button type="button" class="pending-cell" data-pending="pay">
+            <span class="pending-icon expense"><i class="fas fa-arrow-down"></i></span>
+            <span class="pending-label">Pagar</span>
+            <span class="pending-value expense" id="pending-pay">R$ 0,00</span>
+          </button>
+          <button type="button" class="pending-cell" data-pending="receive">
+            <span class="pending-icon income"><i class="fas fa-arrow-up"></i></span>
+            <span class="pending-label">Receber</span>
+            <span class="pending-value income" id="pending-receive">R$ 0,00</span>
+          </button>
+          <button type="button" class="pending-cell" data-pending="cards">
+            <span class="pending-icon cards"><i class="fas fa-credit-card"></i></span>
+            <span class="pending-label">Faturas</span>
+            <span class="pending-value cards" id="pending-cards">R$ 0,00</span>
+          </button>
+        </div>
+      </section>
 
       <div class="grid-2">
         <section class="card">
@@ -283,9 +311,12 @@
           </div>
           <div id="category-breakdown"></div>
         </section>
-        <section class="card">
-          <h3 class="card-title">Entradas e saídas por mês</h3>
-          <div class="chart-container"><canvas id="evolution-chart" role="img" aria-label="Gráfico de entradas e saídas por mês"></canvas></div>
+        <section class="card" id="month-bills-card">
+          <div class="card-header-flex">
+            <h3 class="card-title">Contas do mês</h3>
+            <button class="link-btn" data-page="bills">Gerenciar</button>
+          </div>
+          <div id="month-bills"></div>
         </section>
       </div>
 
@@ -305,6 +336,11 @@
           <div id="goals-preview"></div>
         </section>
       </div>
+
+      <section class="card">
+        <h3 class="card-title">Entradas e saídas por mês</h3>
+        <div class="chart-container"><canvas id="evolution-chart" role="img" aria-label="Gráfico de entradas e saídas por mês"></canvas></div>
+      </section>
     </div>
     <!-- /DASHBOARD -->
 
